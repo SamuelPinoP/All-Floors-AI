@@ -14,6 +14,7 @@ function play(...objects: SceneObject[]) {
   const host: Host = {
     say: (text, from) => heard.push(`${from?.label}: ${text}`), items: (taken, total) => heard.push(`${taken}/${total}`),
     win: (text) => heard.push(`won ${text}`), sendPlayer: (to) => heard.push(`sent ${to}`), trouble: (text) => heard.push(`! ${text}`),
+    sound: (name, from) => heard.push(`${from.label} ♪ ${name}`),
   };
   const world = new GameWorld(objects, host);
   const run = (seconds: number, player = at(50, 50)) => { for (let t = 0; t < seconds - 1e-9; t += 0.05) world.update(0.05, player); };
@@ -37,6 +38,49 @@ describe("a world that is played", () => {
     run(1, at(0, 20));
     expect(door.position[0]).toBeCloseTo(0);
     expect(door.rotation_y).toBeCloseTo(0);
+  });
+
+  it("lets a door creak when it opens and shut with a thud", () => {
+    const { heard, run } = play(thing("door", {
+      motion: { way: "swing", seconds: 0.5 }, rules: [{ when: "near", within: 2, do: [{ act: "open" }] }, { when: "leave", within: 3, do: [{ act: "close" }] }],
+    }));
+    run(1);
+    expect(heard).toEqual([]);
+    run(1, at(0, 1.5));
+    expect(heard).toEqual(["door ♪ door_open"]);
+    run(1, at(0, 20));
+    expect(heard).toEqual(["door ♪ door_open", "door ♪ door_close"]);
+  });
+
+  it("lets a lift hum while it moves, and stop with a clunk", () => {
+    const { world, heard, run } = play(thing("lift", { motion: { way: "slide", by: [0, 4, 0], seconds: 2 }, rules: [{ when: "touch", do: [{ act: "open" }] }] }));
+    const humming = () => world.sounding().map(({ id, name }) => `${id}: ${name}`);
+    run(1);
+    expect(humming()).toEqual([]);
+    run(1, at(0, 0, 0, "lift"));
+    expect(humming()).toEqual(["lift motor: machine"]);
+    run(2, at(0, 0, 0, "lift"));
+    expect(humming()).toEqual([]);
+    expect(heard).toEqual(["lift ♪ lift_stop"]);
+  });
+
+  it("gives a thing a sound that rules start and stop, and plays one where it is asked to", () => {
+    const { world, heard, run } = play(
+      thing("fire", { sound: { name: "fire", reach: 12, on: false } }),
+      thing("bell", undefined, { position: [30, 0, 0] }),
+      thing("switch", { rules: [{ when: "near", within: 2, do: [{ act: "sound_on", object: "fire" }, { act: "play", sound: "bell", object: "bell" }, { act: "play", sound: "click" }] }] }, { position: [0, 0, 20] }),
+    );
+    run(0.5);
+    expect(world.sounding()).toEqual([]);
+    run(0.5, at(0, 21));
+    expect(world.sounding()).toMatchObject([{ id: "fire", name: "fire", volume: 1, reach: 12 }]);
+    expect(heard).toEqual(["bell ♪ bell", "switch ♪ click"]);
+    // A saved game keeps it burning, and what is gone makes no sound.
+    const later = play(thing("fire", { sound: { on: false } })).world;
+    later.load(world.save());
+    expect(later.sounding()).toHaveLength(1);
+    later.show(later.live.get("fire")!, false);
+    expect(later.sounding()).toEqual([]);
   });
 
   it("switches a lamp on when the player comes near", () => {

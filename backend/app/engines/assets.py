@@ -26,6 +26,7 @@ from app.engines.asset_mesh import (
     mix_color,
     rgb_to_hex,
 )
+from app.engines import bridges, creatures, walls
 from app.schemas import EnvironmentBlueprint
 
 ASSET_ENGINE = "p2w-assets-v1"
@@ -59,6 +60,8 @@ ASSET_ARCHETYPES: dict[str, tuple[str, str, str]] = {
     "dumpster": ("Waste dumpster", "prop", "Utility"),
     "antenna": ("Antenna mast", "prop", "Utility"),
     "fence": ("Picket fence", "prop", "Garden"),
+    "wall": ("Wall", "prop", "Walls"),
+    "bridge": ("Bridge", "prop", "Bridges"),
     # What games are made of (services/pieces.py)
     "door": ("Plank door", "prop", "For games"),
     "platform": ("Deck", "prop", "For games"),
@@ -70,6 +73,8 @@ ASSET_ARCHETYPES: dict[str, tuple[str, str, str]] = {
     "ball": ("Striped ball", "prop", "For games"),
     "barrel": ("Oak barrel", "prop", "For games"),
     "golem": ("Stone golem", "prop", "For games"),
+    "wraith": ("Wraith", "prop", "For games"),
+    "creature": ("Creature", "prop", "Creatures"),
 }
 
 PALETTE_MODIFIERS: dict[str, tuple[float, float, float]] = {
@@ -256,6 +261,9 @@ def _parametric_building_recipe(
         "roof": roof,
         "door": door,
         "seed": seed,
+        # Only what isn't usual is written down.
+        **({"mood": "spooky"} if request.get("mood") == "spooky" else {}),
+        **({"surprise": str(request["surprise"])} if request.get("surprise") not in (None, "none") else {}),
     }
     detail = (
         f"{style.title()} · {floors} floors · {wall_material} walls · "
@@ -321,6 +329,12 @@ def _vegetation_recipe(
     return archetype, params, materials
 
 
+def prop_trim(accent: str, art: dict[str, str]) -> tuple[str, str]:
+    """The trim of a prop in the scene's colors, and what glows on it."""
+    trim = mix_color(style_color(accent, art["palette"]), art["accent_color"], 0.55)
+    return trim, mix_color(trim, art["secondary_color"], 0.35)
+
+
 def _prop_recipe(
     obj: dict[str, Any], rng: random.Random, art: dict[str, str]
 ) -> tuple[str, dict[str, Any], dict[str, str]]:
@@ -338,6 +352,9 @@ def _prop_recipe(
         "dumpster": "dumpster",
         "antenna": "antenna",
         "fence": "fence",
+        "wall": "wall",
+        "bridge": "bridge",
+        "creature": "creature",
         **{piece: piece for piece in GAME_PIECES},
         "prop": "crate",
     }.get(kind, "crate")
@@ -345,8 +362,7 @@ def _prop_recipe(
     variant = seed % 3
     palette = art["palette"]
     body = style_color(str(obj["color"]), palette)
-    trim = mix_color(style_color(str(obj["accent"]), palette), art["accent_color"], 0.55)
-    glow = mix_color(trim, art["secondary_color"], 0.35)
+    trim, glow = prop_trim(str(obj["accent"]), art)
     params: dict[str, Any] = {"seed": seed}
     label = ASSET_ARCHETYPES[archetype][0]
     if archetype == "vehicle":
@@ -383,6 +399,20 @@ def _prop_recipe(
         params["pickets"] = max(2, round(float(obj["size"][0]) / 0.42))
         trim = body  # painted wood, not the scene's accent
         detail = "posts · two rails · pickets"
+    elif archetype == "wall":
+        params |= walls.look(obj.pop("_wall", None))
+        trim = body
+        detail = f"{params['material']} · {params['top']} top"
+    elif archetype == "bridge":
+        params |= bridges.look(obj.pop("_bridge", None))
+        trim = body
+        detail = f"{params['material']} · railings on both sides"
+    elif archetype == "creature":
+        chosen, materials = obj.pop("_creature", None) or creatures.made(None)
+        label = creatures.KINDS[chosen["kind"]].name
+        obj["color"], obj["accent"] = materials["body"], materials["glow"]
+        obj["detail"] = f"{label} · modelled from a description"
+        return archetype, params | chosen, materials
     else:
         detail = "detailed street furniture"
     obj["color"] = body
@@ -392,7 +422,7 @@ def _prop_recipe(
     return archetype, params, materials
 
 
-def _art_dict(bp: EnvironmentBlueprint) -> dict[str, str]:
+def art_of(bp: EnvironmentBlueprint) -> dict[str, str]:
     art = getattr(bp, "art_direction", None)
     palette = getattr(art, "palette", "cinematic")
     theme = bp.theme
@@ -405,7 +435,7 @@ def _art_dict(bp: EnvironmentBlueprint) -> dict[str, str]:
 
 def decorate_assets(bp: EnvironmentBlueprint, objects: list[dict[str, Any]]) -> dict[str, Any]:
     """Attach a deterministic detailed-asset recipe to every scene object."""
-    art = _art_dict(bp)
+    art = art_of(bp)
     used: dict[str, int] = {}
     total = 0
     unique: set[str] = set()

@@ -4,8 +4,11 @@ import { api, chatStream, generateStream, Refused, togetherStream } from "./api"
 import { PRESETS } from "./lib/presets";
 import { number } from "./lib/format";
 import { checkForUpdate } from "./lib/releases";
+import { studioWindow, useUpdates } from "./lib/studioWindow";
 import { initialStages, mergeStage, saying } from "./lib/stages";
-import type { Place, Preview, Project, ProjectSummary, SceneObject, StageRow, StreamEvent, SystemInfo, Together } from "./types";
+import { standStill } from "./lib/stillWorld";
+import { compareAi, type CompareStep } from "./lib/aiCompare";
+import type { ChatTurn, Place, Preview, Project, ProjectSummary, SceneObject, StageRow, StreamEvent, SystemInfo, Together } from "./types";
 import type { EditCommand, EditScene } from "./lib/edits";
 import { readPanels, savePanels, type Panels } from "./lib/panels";
 import { readRoute, routeHash, type Route } from "./lib/route";
@@ -13,8 +16,9 @@ import { GROUNDS } from "./lib/surfaces";
 import { sceneHas } from "./lib/sceneObjects";
 import { KEYS } from "./lib/shortcuts";
 import { readSettings, saveSettings, type Settings } from "./lib/settings";
-import { addables, addCommand, type Addable, copiesOf } from "./lib/starters";
+import { addables, addCommand, type Addable, copiesOf, createdThings, wish } from "./lib/starters";
 import { readPartTalk, type PartAsk } from "./lib/partTalk";
+import { stepAsked } from "./lib/undoWords";
 import { copyOf, groundEdits, pasteEdits, type Copied } from "./lib/clipboard";
 import { groundHeight } from "./viewport/playWorld";
 import { onSolidGround } from "./viewport/ground/pads";
@@ -26,6 +30,7 @@ import type { ViewportHandle, WorldBrush } from "./components/Viewport";
 import { ExportDialog } from "./components/ExportDialog";
 import { Dock } from "./components/Dock";
 import { GenerationProgress } from "./components/GenerationProgress";
+import { GrassEditor } from "./components/GrassEditor";
 import { Alert, Tower, X } from "./components/Icons";
 import { LocalAiCard } from "./components/LocalAiCard";
 import { MaterialEditor } from "./components/MaterialEditor";
@@ -39,8 +44,12 @@ import { Home } from "./components/home/Home";
 import { useFloors } from "./components/maps/useFloors";
 import { PromptBar, type PendingChat } from "./components/PromptBar";
 import { ToolStrip, toolLabel } from "./components/ToolStrip";
-import { TopBar } from "./components/TopBar";
+import { SlimBar, TopBar } from "./components/TopBar";
 import { AssetWindow } from "./components/AssetWindow";
+import { DesignPicker } from "./components/DesignPicker";
+import { designsOf, madeHow, shownOf, spellOf } from "./lib/designs";
+import { playDesign } from "./viewport/magic/reels";
+import { PlaceBar } from "./components/PlaceBar";
 import { DetailsPanel } from "./components/panels/DetailsPanel";
 import { LibraryPanel } from "./components/panels/LibraryPanel";
 import { ObjectsPanel } from "./components/panels/ObjectsPanel";
@@ -48,7 +57,9 @@ import { PlantsPanel } from "./components/panels/PlantsPanel";
 import { ManyPanel } from "./components/panels/ManyPanel";
 import { SelectionPanel } from "./components/panels/SelectionPanel";
 import { SkyPanel } from "./components/panels/SkyPanel";
-import type { FieldShape } from "./engine/fields";
+import { SoundPanel } from "./components/panels/SoundPanel";
+import { TakeModelFurther } from "./components/TakeModelFurther";
+import type { FieldPulled, FieldShape } from "./engine/fields";
 import { SpellsPanel } from "./components/panels/SpellsPanel";
 import { WaterPanel } from "./components/panels/WaterPanel";
 import { supportsLocalAi } from "./lib/localAi";
@@ -65,13 +76,14 @@ const Viewport = lazy(() => import("./components/Viewport").then((module) => ({ 
 const MOST_SELECTED = 50;
 const NOTHING: ReadonlySet<string> = new Set();
 
-const EMPTY_STATS: ViewportStats = { fps: 0, triangles: 0, calls: 0, objects: 0, level: "high", settled: false };
+const EMPTY_STATS: ViewportStats = { fps: 0, triangles: 0, calls: 0, objects: 0, card: "", level: "high", settled: false };
 
 const fromWords = (project: Project, words: string) => (onEvent: (event: StreamEvent) => void, signal: AbortSignal) => generateStream(project.id, words, onEvent, signal);
 
 export default function App() {
   const [system, setSystem] = useState<SystemInfo | null>(null);
   const [newRelease, setNewRelease] = useState<string | null>(null);
+  const news = useUpdates();
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [saved, setProject] = useState<Project | null>(null);
   // Buildings and what stands around them, on the level ground that is drawn for them.
@@ -80,6 +92,8 @@ export default function App() {
   /** The one selected last: the chat and the panels are about it. */
   const selection = selected.at(-1) ?? null;
   const setSelection = useCallback((id: string | null) => setSelected(id ? [id] : []), []);
+  /** The grass was clicked, so its settings show. A click that only lets go of something selected doesn't count. */
+  const [grassy, setGrassy] = useState(false);
   /** Out of sight while someone works. Not part of the world, so it isn't saved. */
   const [hiding, setHiding] = useState<{ project?: string; ids: ReadonlySet<string> }>({ ids: NOTHING });
   const hidden = hiding.project === project?.id ? hiding.ids : NOTHING;
@@ -92,6 +106,10 @@ export default function App() {
   const [panels, setPanels] = useState<Panels>(() => readPanels(localStorage));
   const [settings, setSettings] = useState<Settings>(() => readSettings(localStorage));
   const [finding, setFinding] = useState(false);
+  // The object whose model goes to another program.
+  const [sending, setSending] = useState<SceneObject | null>(null);
+  // The sound that an answer in the chat offered to take to another program, until its window closes.
+  const [asked, setAsked] = useState<ChatTurn["further"] | null>(null);
   const [greeting, setGreeting] = useState(() => !firstStepsSeen(localStorage));
   const welcomed = useCallback(() => { rememberFirstSteps(localStorage); setGreeting(false); }, []);
   const [offered, setOffered] = useState<{ project: string; things: Addable[] } | null>(null);
@@ -102,6 +120,13 @@ export default function App() {
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
   const [pendingChat, setPendingChat] = useState<PendingChat | null>(null);
+  // The spell that was just picked, for its panel to open.
+  const [newSpell, setNewSpell] = useState<string | null>(null);
+  // The message whose designs are being looked at.
+  const [picking, setPicking] = useState<string | null>(null);
+  /** A design that was picked, on its way to its place in the world. */
+  const [picked, setPlacing] = useState<{ turn: string; design: string; thing: SceneObject } | null>(null);
+  const [designProblem, setDesignProblem] = useState("");
   const [modelBusy, setModelBusy] = useState(false);
   const [booting, setBooting] = useState(true);
   const [connected, setConnected] = useState(true);
@@ -132,7 +157,7 @@ export default function App() {
   const installedVersion = system?.app.version;
 
   useEffect(() => {
-    if (!installedVersion) return;
+    if (!installedVersion || studioWindow) return; // The Windows app looks by itself.
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 5000);
     void checkForUpdate(installedVersion, controller.signal).then((release) => {
@@ -143,6 +168,12 @@ export default function App() {
       window.clearTimeout(timeout);
     };
   }, [installedVersion]);
+
+  const updated = news?.state === "updated" ? news.installed : null;
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the window says it once, when the studio opens
+    if (updated) setNotice(`All Floors AI is now version ${updated}.`);
+  }, [updated]);
 
   // A notice says what just happened, then gets out of the way.
   useEffect(() => {
@@ -164,6 +195,17 @@ export default function App() {
     [project, selected],
   );
   const selectedObject = selectedObjects.length === 1 ? selectedObjects[0] : null;
+  const designs = designsOf(project, picking);
+  // Another world or Play puts it away.
+  // Four golems under fire, or four enemies, are enough to draw. The world behind them waits.
+  const casting = ["spell", "enemy"].includes(designs?.designs?.kind ?? "") && !playing;
+  useEffect(() => {
+    if (!casting) return;
+    let done = () => {};
+    void standStill(() => new Promise<void>((over) => { done = over; }));
+    return () => done();
+  }, [casting]);
+  const placing = picked && !playing && designsOf(project, picked.turn) ? picked : null;
 
   const restoreEditHistory = useCallback(async (cursor: number) => {
     if (!project || busy) return;
@@ -213,6 +255,7 @@ export default function App() {
     setQuality(choice);
     setDrawing((times) => times + 1);
   }, []);
+  const redraw = useCallback(() => setDrawing((times) => times + 1), []);
   const lowered = useCallback((level: QualityLevel) => {
     setDrawing((times) => times + 1);
     setNotice(`This world was slow to draw, so the picture quality is now ${QUALITY_NAMES[level]}. You can change it in Settings.`);
@@ -223,10 +266,12 @@ export default function App() {
   const lookedAt = useCallback(() => viewportRef.current?.lookedAt() ?? [0, 0] as [number, number], []);
   const drawPortrait = useCallback((thing: SceneObject) => viewportRef.current?.portrait(thing) ?? null, []);
   const viewNow = useCallback(() => viewportRef.current, []);
+  /** The model of something as a small file, for the practice ground of an enemy. */
+  const modelFile = useCallback((thing: SceneObject) => viewportRef.current?.modelFile(thing, 512) ?? Promise.reject(new Error("The world isn't here yet.")), []);
   const inspect = useCallback(async (thing: SceneObject) => (await viewportRef.current?.inspect(thing)) ?? null, []);
   const tryOut = useCallback((change: Partial<Preview> | null) => viewportRef.current?.tryOut(change), []);
   const canReach = useCallback((id: string) => viewportRef.current?.canReach(id) ?? false, []);
-  const showField = useCallback((shape: FieldShape | null) => viewportRef.current?.showField(shape), []);
+  const showField = useCallback((shape: FieldShape | null, pulled?: FieldPulled) => viewportRef.current?.showField(shape, pulled), []);
   const fieldViews = useCallback((enemy: HTMLCanvasElement, friend: HTMLCanvasElement) => viewportRef.current?.fieldViews(enemy, friend), []);
   const setBrush = useCallback((brush: WorldBrush | null) => viewportRef.current?.setBrush(brush), []);
 
@@ -237,6 +282,7 @@ export default function App() {
 
   const openWorld = useCallback(async (id: string) => {
     setSelection(null);
+    setAsked(null);
     setPrompt("");
     setNotice("");
     setKept({ state: "saved" });
@@ -356,10 +402,13 @@ export default function App() {
       if (event.key === "Escape") {
         setError(null);
         // In Play, Esc opens the menu of PlayScreen.
-        if (!playing) setSelection(null);
+        if (!playing) { setSelection(null); setGrassy(false); }
       } else if (event.key.toLowerCase() === "f" && selection && !playing && !event.ctrlKey && !event.metaKey &&
         !(event.target instanceof HTMLElement && event.target.closest("input, textarea, select"))) {
         viewportRef.current?.focus(selection);
+      } else if (event.key.toLowerCase() === "m" && !playing && !event.ctrlKey && !event.metaKey && !event.altKey && !event.repeat && !document.querySelector("dialog[open]") &&
+        !(event.target instanceof HTMLElement && event.target.closest("input, textarea, select"))) {
+        viewportRef.current?.look("world");
       }
     };
     window.addEventListener("keydown", onKey);
@@ -410,20 +459,21 @@ export default function App() {
     }
   }
 
-  async function openFile(file: File) {
+  async function openNew(make: () => Promise<Project>, failed: string) {
     if (busy) return;
     setBusy(true);
     setError(null);
     try {
-      const opened = await api.openWorld(file);
+      const opened = await make();
       await refreshProjects();
       go({ view: "world", id: opened.id });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The world file could not be opened.");
+      setError(cause instanceof Error ? cause.message : failed);
     } finally {
       setBusy(false);
     }
   }
+  const openFile = (file: File) => openNew(() => api.openWorld(file), "The world file could not be opened.");
 
   async function downloadObject(object: SceneObject, forGames: boolean) {
     const view = viewportRef.current;
@@ -456,7 +506,7 @@ export default function App() {
     const outcome: { project: Project | null; failed: boolean } = { project: null, failed: false };
 
     try {
-      await make(
+      await standStill(() => make(
         (event) => {
           if (event.event === "stage") {
             setStages((current) => mergeStage(current, event));
@@ -477,7 +527,7 @@ export default function App() {
           }
         },
         controller.signal,
-      );
+      ));
       if (outcome.project) {
         await refreshProjects();
       } else if (!controller.signal.aborted && !outcome.failed) {
@@ -534,6 +584,88 @@ export default function App() {
     }
   }
 
+  /** Goes to what was just made. Somebody alone stands in front of the camera, with everything that can be changed about them beside it. */
+  function showMade(next: Project, made: string[]) {
+    const [only] = made;
+    if (made.length === 1 && next.preview?.objects.find(({ id }) => id === only)?.kind === "person") {
+      setSelection(only);
+      viewportRef.current?.regard(only, "body");
+    } else if (made.length) viewportRef.current?.focus(made);
+  }
+
+  async function moreDesigns(turn: string, wish: { like?: string; answer?: string }) {
+    if (!project || busy) return;
+    setBusy(true);
+    setDesignProblem("");
+    try {
+      setProject((await api.moreDesigns(project.id, turn, wish)).project);
+    } catch (cause) {
+      setDesignProblem(cause instanceof Error ? cause.message : "More designs could not be made.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Puts a design in the world. One whose place nobody said is carried to it by hand first. */
+  async function pickDesign(turn: string, design: string, spot?: { at: [number, number]; turn: number }) {
+    if (!project || busy) return;
+    const { designs: kept } = designsOf(project, turn) ?? {}, offer = kept?.rounds.flatMap((round) => round.designs).find(({ id }) => id === design);
+    if (!spot && offer?.thing && !kept?.where && !(kept?.placed && sceneHas(project, kept.placed))) {
+      setPicking(null);
+      setSelection(null);
+      setPlacing({ turn, design, thing: shownOf(offer) });
+      return;
+    }
+    setBusy(true);
+    setDesignProblem("");
+    try {
+      const { project: next } = await api.pickDesign(project.id, turn, design, viewportRef.current?.lookedAt(), spot, offer?.spell ? viewportRef.current?.playStart() ?? undefined : undefined);
+      const changes = next.chat_messages?.find(({ id }) => id === turn)?.changes ?? [], spell = changes.find(({ spell_id }) => spell_id)?.spell_id;
+      if (spell) {
+        // A spell has no place in the world. It opens where everything about it can be changed.
+        flushSync(() => { setProject(next); setPicking(null); setNewSpell(spell); });
+        show({ tool: "spells" });
+        return;
+      }
+      const ids = changes.map(({ object_id }) => object_id).filter((id): id is string => Boolean(id));
+      flushSync(() => { setProject(next); setPicking(null); setPlacing(null); });
+      showMade(next, ids);
+      // What was just made is the thing to change next, by hand and with words.
+      if (ids.length === 1 && sceneHas(next, ids[0])) setSelection(ids[0]);
+    } catch (cause) {
+      const said = cause instanceof Error ? cause.message : "This design could not be added.";
+      if (spot) setError(said); else setDesignProblem(said);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const placeAt = (at: [number, number]) => {
+    if (placing) void pickDesign(placing.turn, placing.design, { at, turn: viewportRef.current?.carriedTurn() ?? 0 });
+  };
+  const placeRef = useRef(placeAt);
+  useEffect(() => { placeRef.current = placeAt; });
+  useEffect(() => {
+    if (!placing) return;
+    const [wide, , deep] = placing.thing.size;
+    setBrush({ kind: "points", radius: Math.hypot(wide, deep) / 2, thing: placing.thing, onStroke: ([spot]) => placeRef.current(spot) });
+    return () => setBrush(null);
+  }, [placing, setBrush]);
+
+  /** Leaves what was picked out of the world. It waits in Created, for any world. */
+  async function keepPlacing() {
+    if (!project || !placing) return;
+    const { turn, design, thing } = placing;
+    setPlacing(null);
+    try {
+      await api.keepDesign(project.id, turn, design);
+      setLibraryAt((times) => times + 1);
+      setNotice(`${thing.label} waits in Created, under Add.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "It could not be kept.");
+    }
+  }
+
   /** Turns the view to a floor, once the world it is in now is drawn. */
   function lookAt({ x, z, size_m }: Pick<Place, "x" | "z" | "size_m">) {
     window.setTimeout(() => viewportRef.current?.goTo([x, viewportRef.current.groundAt(x, z), z], size_m * 1.1), 50);
@@ -542,39 +674,54 @@ export default function App() {
   async function handleChat(message: string) {
     if (busy) return;
     if (!project?.preview) return;
+    const step = stepAsked(message), history = project.edit_history, cursor = history?.cursor ?? 0;
+    if (step) {
+      if (cursor + step < 0 || cursor + step > (history?.entries.length ?? 0)) setNotice(step < 0 ? "There is nothing to undo." : "There is nothing to redo.");
+      else await restoreEditHistory(cursor + step);
+      return;
+    }
     setBusy(true);
     setError(null);
     setPendingChat({ message, progress: "Reading your words…" });
     let finished = false;
+    const controller = abortRef.current = new AbortController();
     // Finding it takes a moment, and only a spell needs an enemy near the start.
-    const playFrom = /spell|magic|attack|cast|shard|enem|fireball|meteor|lightning|thunder/i.test(message) ? viewportRef.current?.playStart() ?? undefined : undefined;
+    const playFrom = /spell|magic|attack|cast|shard|enem|fireball|meteor|rocks?\b|boulder|lightning|thunder/i.test(message) ? viewportRef.current?.playStart() ?? undefined : undefined;
     try {
       const part = selectedObject && !["person", "building", "tree"].includes(selectedObject.kind) ? readPartTalk(message) : null;
       if (part && await changePart(selectedObject!, part, message)) return;
-      await chatStream(project.id, message, selection, viewportRef.current?.lookedAt(), playFrom, (event) => {
+      await standStill(() => chatStream(project.id, message, selection, viewportRef.current?.lookedAt(), playFrom, viewportRef.current?.lookedFrom(), (event) => {
         if (event.event === "stage") {
           setPendingChat({ message, progress: event.message });
         } else if (event.event === "result") {
           finished = true;
-          const made = event.project.preview?.objects.filter((object) => !sceneHas(project, object.id)).map(({ id }) => id) ?? [];
+          const turn = event.project.chat_messages?.at(-1), made = event.project.preview?.objects.filter((object) => !sceneHas(project, object.id)).map(({ id }) => id) ?? [];
           const joined = event.project.preview?.floors?.find((floor) => event.changes.some((change) => change.type === "bring_floor" && change.floor === floor.number));
           flushSync(() => setProject(event.project));
           if (selection && !sceneHas(event.project, selection)) setSelection(null);
+          // A bridge that is there already doesn't keep the house it leads to from being picked.
+          if (turn?.designs && !turn.designs.placed) setPicking(turn.id);
           // Something new is worth seeing, wherever the person was looking.
-          if (joined) lookAt(joined);
-          else if (made.length) viewportRef.current?.focus(made);
+          else if (joined) lookAt(joined);
+          else showMade(event.project, made);
         } else {
           finished = true;
           if (event.project) setProject(event.project);
           else setError(event.message);
         }
-      });
+      }, controller.signal));
       if (!finished) throw new Error("It stopped before the change was made. Try again.");
       // The change is made, so nobody waits for the home screen's list, and an Undo pressed right away counts.
       refreshProjects().catch(() => undefined);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The change could not be made. Try again.");
+      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "The change could not be made. Try again.");
+      else {
+        // The words come back, to say them another way. What was made in the last moment is kept, and Undo takes it back.
+        setPrompt((now) => now || message);
+        await api.project(project.id).then(setProject).catch(() => undefined);
+      }
     } finally {
+      abortRef.current = null;
       setPendingChat(null);
       setBusy(false);
       api.system().then(setSystem).catch(() => undefined);
@@ -615,6 +762,22 @@ export default function App() {
       api.system().then(setSystem).catch(() => undefined);
     } finally {
       setModelBusy(false);
+    }
+  }
+
+  /** Flies through this world with the local AI loaded and without it. */
+  async function handleCompare(step: (step: CompareStep) => void) {
+    if (busy || modelBusy) return null;
+    setModelBusy(true);
+    setError(null);
+    try {
+      return await compareAi({ loaded: system?.model.state === "ready", load: api.loadModel, unload: api.unloadModel, measure, step });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The two flights couldn't be compared. Try again.");
+      return null;
+    } finally {
+      setModelBusy(false);
+      api.system().then(setSystem).catch(() => undefined);
     }
   }
 
@@ -663,9 +826,9 @@ export default function App() {
 
   const save = (projectId: string, commands: EditCommand[], near?: [number, number]) => settle(() => api.edit(projectId, commands, near), () => void queue(commands, near));
   /** Puts a changed model where the old one stands. */
-  const bringBack = (id: string, file: File, every: boolean, exact = false) => {
+  const bringBack = (id: string, file: File, every: boolean, exact = false, version?: { version: string; program: string }) => {
     if (!project || (busy && !saving.current)) return Promise.resolve(false);
-    const next = editQueue.current.then(() => settle(() => api.bringBack(project.id, id, file, every, exact), () => void bringBack(id, file, every, exact)));
+    const next = editQueue.current.then(() => settle(() => api.bringBack(project.id, id, file, every, exact, version), () => void bringBack(id, file, every, exact, version)));
     editQueue.current = next;
     return next.then((done) => { if (done) setNotice("The changed model is in its place."); return Boolean(done); });
   };
@@ -763,8 +926,8 @@ export default function App() {
   useEffect(() => {
     if (!finding || !worldId) return;
     let live = true;
-    void Promise.all([api.starters(), api.assets(worldId)]).then(([{ starters }, { assets }]) => {
-      if (live) setOffered({ project: worldId, things: addables(starters, assets, []) });
+    void Promise.all([api.starters(), api.assets(worldId), api.created()]).then(([{ starters }, { assets }, { created }]) => {
+      if (live) setOffered({ project: worldId, things: [...createdThings(created), ...addables(starters, assets, [])] });
     }).catch(() => undefined);
     return () => { live = false; };
   }, [finding, worldId]);
@@ -882,12 +1045,16 @@ export default function App() {
     setNaming(id);
   }
 
-  function togglePlay() {
-    if (playing) {
-      viewportRef.current?.stopPlay();
-      setPlaying(false);
-    } else if (viewportRef.current?.startPlay()) setPlaying(true);
+  /** Begins to play, in front of an enemy when somebody wants to meet it. */
+  function startPlay(meet?: string) {
+    if (viewportRef.current?.startPlay(meet)) setPlaying(true);
     else setError("There's nowhere to stand in this world. Try one with some dry, level ground.");
+  }
+
+  function togglePlay() {
+    if (!playing) return startPlay();
+    viewportRef.current?.stopPlay();
+    setPlaying(false);
   }
 
   const refreshSystem = useCallback(() => {
@@ -896,10 +1063,13 @@ export default function App() {
 
   if (booting) {
     return (
-      <div className="boot">
-        <Tower size={56} />
-        <h1 className="boot__name">All Floors AI</h1>
-        <p className="boot__note" role="status">Opening your worlds…</p>
+      <div className="app">
+        <SlimBar />
+        <div className="boot">
+          <Tower size={56} />
+          <h1 className="boot__name">All Floors AI</h1>
+          <p className="boot__note" role="status">Opening your worlds…</p>
+        </div>
       </div>
     );
   }
@@ -912,9 +1082,9 @@ export default function App() {
     </div>
   );
   const topBar = (
-    <TopBar system={system} project={route.view === "world" ? project : null} newRelease={newRelease} busy={busy}
+    <TopBar system={system} project={route.view === "world" ? project : null} news={news} newRelease={newRelease} busy={busy}
       onPlay={togglePlay} onHome={() => go({ view: "home" })} onRestore={restoreEditHistory} onRename={renameProject}
-      onDetails={(detailsTab) => show({ details: true, detailsTab })} onExport={() => setExporting(true)} onSettings={() => setSettingsTab("view")} onFind={() => setFinding(true)}
+      onDetails={(detailsTab) => show({ details: true, detailsTab })} onExport={() => setExporting(true)} onSettings={setSettingsTab} onFind={() => setFinding(true)}
       saving={kept.state} onSaveAgain={() => kept.again?.()} />
   );
   const shownProject = route.view === "world" ? project : null;
@@ -931,11 +1101,11 @@ export default function App() {
         void edit({ type: "set_atmosphere", track: { ...track, settings: { ...track.settings, ...sky } } });
       },
       add: (item) => void queue([addCommand(item.id, [0, 0, 0])], lookedAt()),
-      pick: (id) => selectListed([id], true), showAll: () => hide([...hidden], false),
+      pick: (id) => selectListed([id], true), showAll: () => hide([...hidden], false), grass: () => { setSelection(null); setGrassy(true); show({ details: false }); },
     })} />
   );
   const settingsWindow = settingsTab && (
-    <SettingsDialog tab={settingsTab} onTab={setSettingsTab} settings={settings} onChange={changeSettings} system={system}
+    <SettingsDialog tab={settingsTab} onTab={setSettingsTab} settings={settings} onChange={changeSettings} system={system} news={news}
       quality={quality} level={project?.preview ? stats.level : undefined} onQuality={pickQuality}
       onGreet={() => { setGreeting(true); setSettingsTab(null); }} onClose={() => setSettingsTab(null)} />
   );
@@ -956,7 +1126,7 @@ export default function App() {
       <div className="app">
         {topBar}
         <Home mainRef={mainRef} projects={projects} presets={PRESETS} busy={busy} onStart={(text) => void generate(text)}
-          onOpen={(id) => go({ view: "world", id })} onRename={renameProject} onDuplicate={duplicateProject} onDelete={deleteProject} onOpenFile={(file) => void openFile(file)}
+          onOpen={(id) => go({ view: "world", id })} onRename={renameProject} onDuplicate={duplicateProject} onDelete={deleteProject} onClearing={() => void openNew(api.openClearing, "The clearing could not be opened.")} onOpenFile={(file) => void openFile(file)}
           onTogether={(wish: Together) => { show({ tool: "maps" }); void runGeneration((onEvent, signal) => togetherStream(wish, onEvent, signal)); }}
           onNewFloor={(master) => { show({ tool: "maps" }); floors.startIn(master); go({ view: "world", id: master }); }}
           prompt={busy ? <GenerationProgress stages={stages} headline={headline} />
@@ -980,8 +1150,8 @@ export default function App() {
 
   const preview = project && project.id === route.id ? project.preview : null;
   return (
-    <div className={playing ? "app app--play" : "app"}>
-      {!playing && topBar}
+    <div className="app">
+      {playing ? <SlimBar /> : topBar}
 
       <main className="workspace" ref={mainRef} tabIndex={-1} aria-label={project?.name ?? "World"}>
         {!playing && (
@@ -996,11 +1166,13 @@ export default function App() {
               hidden={hidden} busy={busy} edit={edit} onSelect={selectListed} onHide={hide}
               onMenu={(ids, x, y) => openMenu({ x, y, id: null, ground: null }, ids)} />
             : panels.tool === "library" ? <LibraryPanel key={`${project.id}-${libraryAt}`} project={project} busy={busy}
-              onAdd={addThing} onOpen={(item) => { if (item.thing) setClosely({ thing: item.thing, add: item.id }); }} draw={drawPortrait} />
+              onAdd={addThing} onAsk={(words) => void handleChat(wish(words))} onOpen={(item) => { if (item.thing) setClosely({ thing: item.thing, add: item.id }); }} draw={drawPortrait} />
             : panels.tool === "sky" ? <SkyPanel key={project.id} preview={preview} busy={busy} edit={edit} tryOut={tryOut} />
+            : panels.tool === "sound" ? <SoundPanel key={project.id} projectId={project.id} preview={preview} busy={busy} edit={edit} volumes={settings}
+              asked={asked} onAnswered={() => setAsked(null)} />
             : panels.tool === "water" ? <WaterPanel key={`${project.id}-${selection}`} preview={preview} selectedId={selection} busy={busy} edit={edit}
               tryOut={tryOut} onBrush={setBrush} onSelect={setSelection} />
-            : panels.tool === "spells" ? <SpellsPanel key={project.id} preview={preview} busy={busy} edit={edit} onPlay={togglePlay} onField={showField} drawViews={fieldViews} />
+            : panels.tool === "spells" ? <SpellsPanel key={`${project.id}-${newSpell}`} first={newSpell} preview={preview} busy={busy} volume={settings.sound} edit={edit} onPlay={togglePlay} onField={showField} drawViews={fieldViews} />
             : panels.tool === "plants" ? <PlantsPanel key={project.id} busy={busy} edit={edit} onBrush={setBrush} />
             : <div className="editor editor--panel"><MaterialEditor key={project.id} saved={preview.terrain_material ?? null}
               surfaces={GROUNDS} covers={[preview.terrain.size_m, preview.terrain.size_m]} busy={busy} ownLook="Natural ground"
@@ -1015,6 +1187,7 @@ export default function App() {
             <Viewport
               ref={viewportRef}
               settings={settings}
+              onSettings={changeSettings}
               onWelcomed={greeting ? welcomed : undefined}
               preview={preview}
               selected={selected}
@@ -1023,6 +1196,7 @@ export default function App() {
               edit={edit}
               projectId={project?.id ?? null}
               onSelect={select}
+              onGrass={(spot) => { const took = Boolean(spot) && !selected.length; setGrassy(took); if (took) show({ details: false }); }}
               onFrame={selectFramed}
               onMenu={openMenu}
               onStats={setStats}
@@ -1034,6 +1208,7 @@ export default function App() {
               quality={quality}
               onLowered={lowered}
               drawing={drawing}
+              onRestored={redraw}
               newWorld={newWorld}
               onArrived={() => {
                 setNewWorld(null);
@@ -1045,8 +1220,11 @@ export default function App() {
           {!preview && project && busy && <div className="stage__making"><GenerationProgress stages={stages} headline={headline} /></div>}
           {!playing && (
             <div className="stage__dock">
-              <PromptBar key={project?.id} project={project?.preview ? project : null} value={prompt} selected={selectedObject} pending={pendingChat}
-                busy={busy || !project} notice={notice} onChange={setPrompt} onSubmit={change} onSelect={selectNamed} onRestore={restoreEditHistory}
+              {placing && <PlaceBar name={placing.thing.label} busy={busy} onKeep={() => void keepPlacing()}
+                onMiddle={() => placeAt(viewportRef.current?.lookedAt() ?? [0, 0])} />}
+              <PromptBar key={project?.id} project={project?.preview ? project : null} value={prompt} selected={selectedObject} onDesigns={(turn) => setPicking(turn)} pending={pendingChat}
+                busy={busy || !project} notice={notice} onChange={setPrompt} onSubmit={change} onSelect={selectNamed} onRestore={restoreEditHistory} onStop={() => abortRef.current?.abort()}
+                onFurther={(further) => { setAsked(further); show({ tool: "sound" }); }}
                 onClearSelection={() => setSelection(null)} />
             </div>
           )}
@@ -1055,7 +1233,7 @@ export default function App() {
         {!playing && (panels.details ? (
           <Dock side="right" title="Details" onClose={() => show({ details: false })}>
             <DetailsPanel tab={panels.detailsTab} onTab={(detailsTab) => show({ detailsTab })} project={project} system={system}
-              stats={stats} quality={quality} onQuality={pickQuality} onMeasure={measure} onFindCosts={findCosts}
+              stats={stats} quality={quality} onQuality={pickQuality} onMeasure={measure} onFindCosts={findCosts} onCompare={handleCompare}
               onSelect={(ids) => selectNamed(ids.slice(0, MOST_SELECTED))}
               connected={connected} busy={busy} modelBusy={modelBusy} onRebuild={handleRebuild}
               onRestore={restoreEditHistory} onLoadModel={handleLoadModel} onUnloadModel={handleUnloadModel} />
@@ -1064,6 +1242,10 @@ export default function App() {
           <Dock side="right" title={`${selectedObjects.length} selected`} onClose={() => setSelection(null)}>
             <ManyPanel key={selected.join(" ")} objects={selectedObjects} busy={busy} edit={edit} terrain={preview!.terrain} onDuplicate={duplicateSelected} onDelete={deleteSelected} />
           </Dock>
+        ) : !selectedObject && grassy && preview && project ? (
+          <Dock side="right" title="Grass" onClose={() => setGrassy(false)}>
+            <GrassEditor key={project.id} preview={preview} busy={busy} edit={edit} tryOut={tryOut} onBrush={setBrush} />
+          </Dock>
         ) : preview && project && selectedObject && (
           <Dock side="right" title={selectedObject.label} onClose={() => setSelection(null)}>
             <SelectionPanel key={selectedObject.id} naming={naming === selectedObject.id} onNaming={forgetName} object={selectedObject}
@@ -1071,8 +1253,10 @@ export default function App() {
               edit={edit} onFocus={() => viewportRef.current?.focus(selectedObject.id)}
               onDuplicate={duplicateSelected} onDelete={deleteSelected} onDownload={(forGames) => downloadObject(selectedObject, forGames)}
               terrain={preview.terrain} onBrush={setBrush} ground={(x, z) => groundHeight(preview.terrain, x, z)}
+              onRegard={(part) => viewportRef.current?.regard(selectedObject.id, part)} onSay={handleChat}
               onEdit={() => setEditing({ thing: selectedObject, placed: true })}
-              onBringBack={(file, every) => bringBack(selectedObject.id, file, every)}
+              onBringBack={(file, every) => bringBack(selectedObject.id, file, every)} onFurther={() => setSending(selectedObject)}
+              trial={{ preview, volume: settings.sound, file: modelFile, meet: startPlay }}
               onTry={(object) => viewportRef.current?.tryObject(object)} />
           </Dock>
         ))}
@@ -1082,9 +1266,22 @@ export default function App() {
       {finder}
       {floors.windows}
       {menu && !playing && <ContextMenu label="What you can do here" at={menu} groups={menuActions()} onClose={closeMenu} />}
+      {designs?.designs && !playing && <DesignPicker key={designs.id} request={designs.message} tall={designs.designs.kind === "person"} swap={Boolean(designs.designs.placed && sceneHas(project!, designs.designs.placed))} busy={busy} problem={designProblem}
+        rounds={designs.designs.rounds.map(({ title, designs: each }) => ({ title, designs: each.map((design) => ({
+          id: design.id, name: design.name, differs: design.differs, state: "ready" as const,
+          preview: design.spell || designs.designs!.kind === "enemy" ? { kind: "moving" as const, play: (page: HTMLCanvasElement) => playDesign(spellOf(design) ?? shownOf(design), page, setDesignProblem) }
+            : { kind: "model" as const, open: () => viewportRef.current?.meet(shownOf(design)) ?? Promise.resolve(null) },
+        })) }))}
+        question={designs.designs.question} picked={designs.designs.picked} made={madeHow(designs.designs)}
+        onPick={(id) => void pickDesign(designs.id, id)} onMoreLike={(like) => void moreDesigns(designs.id, { like })}
+        onOthers={() => void moreDesigns(designs.id, {})} onAnswer={(answer) => void moreDesigns(designs.id, { answer })}
+        onClose={() => { setPicking(null); setDesignProblem(""); }} />}
       {closely && <AssetWindow key={closely.thing.id} thing={closely.thing} busy={busy} inspect={inspect} onClose={() => setClosely(null)}
         onAdd={closely.add ? () => { setClosely(null); addThing(closely.add!); } : undefined} onSave={() => saveThing(closely.thing)}
         onEdit={() => { setClosely(null); setEditing({ thing: closely.thing, placed: !closely.add }); }} />}
+      {sending && project && <TakeModelFurther key={sending.id} thing={sending} projectId={project.id} copies={copiesOf(sending, preview?.objects ?? [])}
+        file={() => viewportRef.current?.modelFile(sending) ?? Promise.reject(new Error("The 3D view isn't ready."))}
+        onKeep={(file, { name, program }, every) => bringBack(sending.id, file, every, false, { version: name, program })} onClose={() => setSending(null)} />}
       {editing && project && <Suspense fallback={null}><ModelEditor key={editing.thing.id} thing={editing.thing} placed={editing.placed} view={viewNow} onClose={() => setEditing(null)}
         copies={copiesOf(editing.thing, preview?.objects ?? [])}
         onPutBack={(file, every) => bringBack(editing.thing.id, file, every, true)}

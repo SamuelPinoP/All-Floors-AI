@@ -58,6 +58,8 @@ interface Tile {
   count: Uint16Array | null;
 }
 
+const UNUSED = new THREE.BufferAttribute(new Float32Array(3), 3);
+
 /**
  * One kind of plant on the ground around the camera.
  *
@@ -103,6 +105,8 @@ export class Field {
         const geometry = new THREE.InstancedBufferGeometry();
         geometry.setIndex(shape.index);
         for (const [name, attribute] of Object.entries(shape.attributes)) geometry.setAttribute(name, attribute);
+        // Plants work out which way they face as they are drawn. Without a normal, three.js would take them for flat.
+        if (!shape.attributes.normal) geometry.setAttribute("normal", UNUSED);
         return geometry.setAttribute("slot", slots) as THREE.InstancedBufferGeometry;
       });
       const mesh = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(ready[0], this.material), round = new THREE.Sphere();
@@ -127,8 +131,8 @@ export class Field {
       Object.assign(tile, { x, z, count: null, half: Math.hypot(wide * Math.SQRT1_2, tall) });
       tile.mesh.position.set(x * wide, low, z * wide);
       tile.middle.set((x + 0.5) * wide, low + tall, (z + 0.5) * wide);
-      // Room for plants at the tile's edge, which lean out of it.
-      tile.round.set(new THREE.Vector3(wide / 2, tall, wide / 2), tile.half + this.slots.gap + 1.2);
+      // Room for plants at the tile's edge, which lean out of it, and for grass that somebody made tall.
+      tile.round.set(new THREE.Vector3(wide / 2, tall, wide / 2), tile.half + this.slots.gap + 3);
       for (let i = 0; i < each ** 2; i++) tile.slots.array[i] = i;
       tile.slots.needsUpdate = true;
     }

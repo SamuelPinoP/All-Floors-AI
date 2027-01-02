@@ -13,6 +13,8 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
+from app.engines.creatures import KINDS, kind_of
+
 Vec3 = tuple[float, float, float]
 TAU = math.tau
 
@@ -1198,7 +1200,79 @@ def _build_fence(solid: MeshData, params: dict[str, Any], c: dict[str, str], w: 
         _box(solid, ((index + 0.5) / pickets - 0.5) * w, h * 0.1, d * 0.2, 0.09, h * 0.82, 0.03, body, "body")
 
 
-GAME_PIECES = ("door", "platform", "coin", "button", "flag", "signpost", "block", "ball", "barrel", "golem")
+def _build_bridge(solid: MeshData, params: dict[str, Any], c: dict[str, str], w: float, h: float, d: float) -> None:
+    """A plain version of what frontend/src/viewport/pieces/bridges.ts draws, for the cards in the library."""
+    body, dark = c["body"], shade_color(c["body"], 0.75)
+    parts = max(4, min(24, round(w / 1.5)))
+    rise = max(0.0, h - 1.19 - abs(float(params.get("fall") or 0.0)))
+    for index in range(parts):
+        t = (index + 0.5) / parts * 2 - 1
+        y = 0.14 + rise * (1 - t * t)
+        _box(solid, t * w / 2, max(0.0, y - 0.2), 0, w / parts, min(y, 0.2), d, body, "body")
+        for side in (-1, 1):
+            _box(solid, t * w / 2, y + 0.93, side * (d / 2 - 0.06), w / parts, 0.1, 0.1, dark, "trim")
+            _box(solid, t * w / 2, y, side * (d / 2 - 0.06), 0.1, 0.95, 0.08, dark, "trim")
+
+
+def _build_wall(solid: MeshData, params: dict[str, Any], c: dict[str, str], w: float, h: float, d: float) -> None:
+    """A plain version of what frontend/src/viewport/pieces/walls.ts draws, for the cards in the library."""
+    body, dark = c["body"], shade_color(c["body"], 0.82)
+    opening, top = str(params.get("opening", "none")), str(params.get("top", "flat"))
+    wide, low, high = {"door": (1.1, 0.0, 2.15), "window": (1.1, 1.0, 2.1), "gate": (3.0, 0.0, 3.2)}.get(
+        opening, (0.0, 0.0, 0.0))
+    wide, high = min(wide, w * 0.7), min(high, h * 0.88)
+    low = min(low, high * 0.5)
+    middle = (float(params.get("at", 0.5)) - 0.5) * max(0.0, w - wide - 0.5)
+    left, right = middle - wide / 2 + w / 2, w / 2 - middle - wide / 2
+    if wide:
+        _box(solid, -w / 2 + left / 2, 0, 0, left, h, d, body, "body")
+        _box(solid, w / 2 - right / 2, 0, 0, right, h, d, body, "body")
+        _box(solid, middle, high, 0, wide, h - high, d, body, "body")
+        if low:
+            _box(solid, middle, 0, 0, wide, low, d, body, "body")
+    else:
+        _box(solid, 0, 0, 0, w, h, d, body, "body")
+    # A little wider at its foot, whatever it is made of.
+    for x, long in ((-w / 2 + left / 2, left), (w / 2 - right / 2, right)) if wide else ((0.0, w),):
+        _box(solid, x, 0, 0, long, 0.12, d + 0.04, dark, "body")
+    if top in ("cap", "tiles"):
+        _box(solid, 0, h * 0.97, 0, w + 0.08, h * 0.03, d + 0.1, dark if top == "cap" else "#a65b42", "trim")
+    elif top == "battlements":
+        for index in range(max(1, round(w / 1.6))):
+            step = w / max(1, round(w / 1.6))
+            _box(solid, -w / 2 + (index + 0.5) * step, h, 0, step * 0.55, 0.6, d, dark, "trim")
+
+
+def _build_creature(
+    solid: MeshData, glow: MeshData, params: dict[str, Any], c: dict[str, str], w: float, h: float, d: float
+) -> None:
+    """A few blocks where the studio models the real body (frontend/src/viewport/creatures)."""
+    form, body, dark = KINDS[kind_of(params.get("kind"))].form, c["body"], c["glass"]
+    if form == "biped":
+        for sign in (-1, 1):
+            _box(solid, sign * w * 0.14, 0, 0, w * 0.16, h * 0.48, h * 0.1, dark, "body")
+            _box(solid, sign * w * 0.36, h * 0.38, 0, w * 0.12, h * 0.42, h * 0.08, body, "body")
+        _box(solid, 0, h * 0.46, 0, w * 0.5, h * 0.38, h * 0.16, body, "body")
+        _box(solid, 0, h * 0.86, 0, h * 0.13, h * 0.14, h * 0.14, c["trim"], "trim")
+        eyes = (h * 0.93, h * 0.075)
+    elif form in ("snake", "blob"):
+        _box(solid, 0, 0, -d * 0.1, w * 0.6, h * 0.35, d * 0.8, body, "body")
+        _box(solid, 0, h * 0.3, d * 0.28, w * 0.45, h * 0.7, d * 0.3, c["trim"], "trim")
+        eyes = (h * 0.85, d * 0.44)
+    else:
+        for side in (-1, 1):
+            for end in (-1, 1):
+                out = w * (0.42 if form == "bug" else 0.3)
+                _box(solid, side * out, 0, end * d * 0.2, w * 0.1, h * 0.5, w * 0.1, dark, "body")
+        _box(solid, 0, h * 0.4, -d * 0.04, w * (0.4 if form == "bug" else 0.7), h * 0.45, d * 0.55, body, "body")
+        _box(solid, 0, h * 0.6, d * 0.32, w * 0.4, h * 0.4, d * 0.2, c["trim"], "trim")
+        eyes = (h * 0.85, d * 0.43)
+    for sign in (-1, 1):
+        _box(glow, sign * w * 0.08, eyes[0], eyes[1], w * 0.05, h * 0.03, 0.02, c["glow"], "glow")
+
+
+GAME_PIECES = ("door", "platform", "coin", "button", "flag", "signpost", "block", "ball", "barrel", "golem",
+               "wraith")
 
 
 def _build_game_piece(
@@ -1281,6 +1355,20 @@ def _build_game_piece(
         _box(solid, 0, h * 0.5, 0, w * 0.52, h * 0.36, d * 0.72, body, "body")
         _box(solid, 0, h * 0.72, d * 0.3, w * 0.2, h * 0.16, d * 0.4, shade_color(body, 0.85), "body")
         _box(glow, 0, h * 0.58, d * 0.36, w * 0.09, h * 0.09, d * 0.06, c["glow"], "glow")
+    elif archetype == "wraith":
+        radius = min(w, d) / 2
+        for low, high, wide, narrow, color in (
+                (0.05, 0.42, 0.84, 0.44, dark), (0.42, 0.72, 0.44, 0.62, body), (0.62, 0.77, 0.74, 0.20, dark),
+                (0.74, 0.86, 0.26, 0.36, body), (0.86, 0.93, 0.36, 0.06, body)):
+            _cylinder(solid, 0, h * low, 0, radius * wide, radius * narrow, h * (high - low), color, 14, "body")
+        _box(solid, 0, h * 0.77, d * 0.22, w * 0.12, h * 0.12, d * 0.06, "#b9ad95", "trim")
+        for sign in (-1, 1):
+            _box(glow, sign * w * 0.03, h * 0.845, d * 0.25, w * 0.035, h * 0.008, d * 0.02, c["glow"], "glow")
+            _box(solid, sign * w * 0.36, h * 0.42, d * 0.05, w * 0.1, h * 0.28, d * 0.14, dark, "body")
+        for index in range(7):
+            turn = math.radians(-120 + index * 40)
+            _box(solid, math.sin(turn) * w * 0.28, h * 0.845 + math.cos(turn) * h * 0.15, -d * 0.14,
+                 w * 0.035, h * 0.05, d * 0.02, "#4a4d52", "trim")
     else:
         _box(solid, 0, 0, 0, w, h * 0.94, d, body, "body")
         _box(solid, 0, h * 0.94, 0, w * 0.94, h * 0.06, d * 0.94, shade_color(body, 1.1), "body")
@@ -1411,6 +1499,12 @@ def build_asset_parts(recipe: dict[str, Any], size: tuple[float, float, float]) 
         _build_dumpster(solid, params, colors, w, h, d)
     elif archetype == "antenna":
         _build_antenna(solid, glow, params, colors, w, h, d)
+    elif archetype == "wall":
+        _build_wall(solid, params, colors, w, h, d)
+    elif archetype == "bridge":
+        _build_bridge(solid, params, colors, w, h, d)
+    elif archetype == "creature":
+        _build_creature(solid, glow, params, colors, w, h, d)
     elif archetype == "fence":
         _build_fence(solid, params, colors, w, h, d)
     elif archetype in GAME_PIECES:

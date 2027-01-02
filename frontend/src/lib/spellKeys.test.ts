@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Spell } from "../engine/spells";
-import { castsFor, inWords, KEY_ROWS, takenBy } from "./spellKeys";
+import { castsFor, copiedName, inWords, KEY_ROWS, takenBy } from "./spellKeys";
 
 const ice: Spell = { id: "a", name: "Ice shards", key: "q", element: "ice", way: "throw", aim: "enemy", count: 20, damage: 6, reach: 45, cooldown: 5 };
 
@@ -16,6 +16,14 @@ describe("the keys of spells", () => {
     expect(takenBy("q", [ice], "b")).toBe("Ice shards");
     expect(takenBy("q", [ice], "a")).toBeNull();
     expect(takenBy("r", [ice], "a")).toBeNull();
+  });
+});
+
+describe("a copy of a spell", () => {
+  it("counts on from the name it had", () => {
+    expect(copiedName("Ice shards", [ice])).toBe("Ice shards 2");
+    expect(copiedName("Ice shards 2", [ice, { ...ice, id: "b", name: "Ice shards 2" }])).toBe("Ice shards 3");
+    expect(copiedName("x".repeat(60), []).length).toBeLessThanOrEqual(60);
   });
 });
 

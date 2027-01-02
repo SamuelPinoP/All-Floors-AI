@@ -1,0 +1,31 @@
+# The studio suggests programs with prices, formats and labels. Once a month this
+# looks for entries that nobody checked in six months, and opens a ticket for them.
+name: Suggested programs
+
+on:
+  schedule:
+    - cron: "41 6 3 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  old-entries:
+    name: Look for old entries
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - name: Open a ticket for what is old
+        run: python scripts/check_studios.py --ticket
+        env:
+          GH_TOKEN: ${{ github.token }}

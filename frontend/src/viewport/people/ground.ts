@@ -1,7 +1,8 @@
 import type { Preview, SceneObject } from "../../types";
 import { groundHeight } from "../playWorld";
 import { ROCK_REACH, hitsRock, rocksOf } from "../scenery/rockPlaces";
-import { waterLevelAt } from "../water";
+import { WADE, waterLevelAt } from "../water";
+import { standingAt } from "../waters/standing";
 
 export type Spot = readonly [x: number, z: number];
 type World = Pick<Preview, "terrain" | "objects" | "roads" | "water" | "rivers"> & { paths?: Preview["paths"] };
@@ -90,8 +91,8 @@ export class Ground {
     for (let row = 0; row < patches; row++) for (let column = 0; column < patches; column++) {
       const x = (column + 0.5) * step - this.half, z = (row + 0.5) * step - this.half, h = groundHeight(terrain, x, z), reach = step / 2;
       const slope = Math.hypot(groundHeight(terrain, x + reach, z) - groundHeight(terrain, x - reach, z), groundHeight(terrain, x, z + reach) - groundHeight(terrain, x, z - reach)) / step;
-      const water = waterLevelAt(this.world as Preview, x, z);
-      open[row * patches + column] = slope < STEEP && (water === null || h > water + 0.15) ? Math.min(20, Math.round(LAWN * (1 + slope * 3))) : BLOCKED;
+      const water = waterLevelAt(this.world as Preview, x, z), standing = water === null ? null : standingAt(this.world as Preview, x, z);
+      open[row * patches + column] = slope >= STEEP ? BLOCKED : water === null || h > water + 0.15 ? Math.min(20, Math.round(LAWN * (1 + slope * 3))) : (standing === null || h > standing + 0.15) && h > water - WADE ? RIVER : BLOCKED;
     }
     const edge = Math.ceil(1.5 / this.cell);
     for (let row = edge; row < this.across - edge; row++) {

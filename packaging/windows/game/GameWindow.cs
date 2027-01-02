@@ -135,7 +135,8 @@ internal sealed class GameWindow : Form
             CoreWebView2Environment.SetLoaderDllFolderPath(Path.Combine(home, "windows"));
             // Saved games stay when the folder of the game is moved or replaced by a newer one.
             string saves = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "All Floors Games", (string)Tag);
-            CoreWebView2EnvironmentOptions options = new CoreWebView2EnvironmentOptions(result == null ? null : "--enable-unsafe-swiftshader");
+            // A laptop often has two graphics cards, and Windows gives a page the slow one.
+            CoreWebView2EnvironmentOptions options = new CoreWebView2EnvironmentOptions("--force_high_performance_gpu" + (result == null ? "" : " --enable-unsafe-swiftshader"));
             CoreWebView2Environment environment = await CoreWebView2Environment.CreateAsync(null, saves, options);
             await view.EnsureCoreWebView2Async(environment);
             CoreWebView2 page = view.CoreWebView2;

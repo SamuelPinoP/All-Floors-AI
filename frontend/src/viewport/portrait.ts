@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { canvasOf } from "./picture";
+import { isBuilt } from "./wings";
 
 const WIDE = 320, TALL = 240;
 /** From a little above and to the side, as in a catalogue. */
@@ -8,6 +9,7 @@ const FROM = new THREE.Vector3(0.82, 0.42, 1).normalize();
 
 /** Buildings reach into the ground, so that they fit on a slope. Only what is above it shows. */
 const ABOVE = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0.001);
+const NOTHING = new THREE.Scene();
 /** What windows and car paint mirror, made once for each renderer. */
 const rooms = new WeakMap<THREE.WebGLRenderer, THREE.Texture>();
 function room(renderer: THREE.WebGLRenderer): THREE.Texture {
@@ -25,9 +27,11 @@ function outline(thing: THREE.Object3D): THREE.Vector3[] {
   thing.updateMatrixWorld(true);
   thing.traverse((part) => {
     if (!(part instanceof THREE.Mesh)) return;
+    // Somebody with a skeleton is measured in the pose they stand in, not the one they were modelled in.
+    if (part instanceof THREE.SkinnedMesh) part.skeleton.update();
     const position = part.geometry.getAttribute("position"), step = Math.max(1, Math.floor(position.count / 3000));
     for (let i = 0; i < position.count; i += step) {
-      const corner = new THREE.Vector3().fromBufferAttribute(position, i).applyMatrix4(part.matrixWorld);
+      const corner = part.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(part.matrixWorld);
       corner.y = Math.max(0, corner.y);
       corners.push(corner);
     }
@@ -89,6 +93,24 @@ export class Booth {
     this.page.frustumCulled = false;
   }
 
+  private looks: THREE.Material[] | null = null;
+  /** Has the looks of the thing built for this light, beside the running world. True once it can be drawn without a wait. */
+  isReady(camera: THREE.Camera): boolean {
+    const { renderer } = this;
+    if (!this.looks) {
+      const before = { target: renderer.getRenderTarget(), clip: renderer.clippingPlanes, shadows: renderer.shadowMap.needsUpdate };
+      renderer.clippingPlanes = [ABOVE];
+      renderer.setRenderTarget(this.light);
+      // A look is built for the planes that cut the last picture, so one of nothing comes first.
+      renderer.render(NOTHING, camera);
+      this.looks = [...renderer.compile(this.scene, camera), ...renderer.compile(this.page, camera)];
+      renderer.clippingPlanes = before.clip;
+      renderer.setRenderTarget(before.target);
+      renderer.shadowMap.needsUpdate = before.shadows;
+    }
+    return this.looks.every((look) => isBuilt(renderer, look));
+  }
+
   /** `over` is drawn on top of the finished picture, such as handles to hold. Then the whole thing shows, also what would be in the ground. */
   take(camera: THREE.Camera, wide: number, tall: number, over?: THREE.Scene): HTMLCanvasElement {
     const { renderer, light, shown } = this;
@@ -129,7 +151,28 @@ export class Booth {
 
 /** A small picture of one thing in even daylight, with nothing behind it. */
 export function portrait(renderer: THREE.WebGLRenderer, thing: THREE.Object3D): HTMLCanvasElement {
-  const booth = new Booth(renderer, thing), { corners } = booth, middle = booth.box.getCenter(new THREE.Vector3());
+  const sitter = new Sitter(renderer, thing), canvas = sitter.take();
+  sitter.dispose();
+  return canvas;
+}
+
+/** One thing that a picture is taken of, now or once it can be drawn without a wait. */
+export class Sitter {
+  private booth: Booth;
+  private camera: THREE.PerspectiveCamera;
+
+  constructor(renderer: THREE.WebGLRenderer, thing: THREE.Object3D) {
+    this.booth = new Booth(renderer, thing);
+    this.camera = cameraFor(this.booth);
+  }
+
+  isReady(): boolean { return this.booth.isReady(this.camera); }
+  take(): HTMLCanvasElement { return this.booth.take(this.camera, WIDE, TALL); }
+  dispose() { this.booth.dispose(); }
+}
+
+function cameraFor(booth: Booth): THREE.PerspectiveCamera {
+  const { corners } = booth, middle = booth.box.getCenter(new THREE.Vector3());
 
   // As close as every corner allows, looking a little down on it.
   const camera = new THREE.PerspectiveCamera(24, WIDE / TALL, 0.1, 5000), way = FROM.clone();
@@ -150,8 +193,5 @@ export function portrait(renderer: THREE.WebGLRenderer, thing: THREE.Object3D): 
     far = Math.max(far, corner.dot(way) + Math.max(Math.abs(corner.dot(up)) / tan, Math.abs(corner.dot(right)) / (tan * camera.aspect)));
   }
   camera.position.copy(middle).addScaledVector(way, far);
-
-  const canvas = booth.take(camera, WIDE, TALL);
-  booth.dispose();
-  return canvas;
+  return camera;
 }

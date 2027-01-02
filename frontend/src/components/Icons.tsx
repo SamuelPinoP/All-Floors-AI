@@ -24,6 +24,21 @@ function Svg({ size = 16, children, ...rest }: IconProps & { children: ReactNode
   );
 }
 
+export const Pencil = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4 20l1-4.5L16.5 4 20 7.5 8.5 19 4 20z" />
+    <path d="M14 6.5l3.5 3.5" />
+  </Svg>
+);
+
+export const Speaker = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z" />
+    <path d="M15.5 9a4.2 4.2 0 0 1 0 6" />
+    <path d="M18 6.5a7.8 7.8 0 0 1 0 11" />
+  </Svg>
+);
+
 export const Picture = (p: IconProps) => (
   <Svg {...p}>
     <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
@@ -125,6 +140,12 @@ export const Info = (p: IconProps) => (
   </Svg>
 );
 
+export const SpeakerOff = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" />
+    <path d="M16 9.5l5 5M21 9.5l-5 5" />
+  </Svg>
+);
 export const X = (p: IconProps) => (
   <Svg {...p}>
     <path d="M6 6l12 12M18 6L6 18" />
@@ -146,6 +167,12 @@ export const ChevronRight = (p: IconProps) => (
 export const Play = (p: IconProps) => (
   <Svg {...p}>
     <path d="M8 5.5l11 6.5-11 6.5v-13z" />
+  </Svg>
+);
+
+export const Pause = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M8.5 5.5v13M15.5 5.5v13" />
   </Svg>
 );
 

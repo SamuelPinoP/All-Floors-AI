@@ -108,13 +108,14 @@ const LAYERS = /* glsl */ `
     return vec4(vec3(0.62 + pebble.z * 0.42) * (0.65 + h * 0.5), h);
   }
   vec4 asphalt(vec2 uv) {
-    vec3 stone = cells(uv, 150, 163), fine = cells(uv + 0.37, 240, 167);
+    vec3 stone = cells(uv, 190, 163), fine = cells(uv + 0.37, 310, 167);
     float broad = fbm(uv, 4, 5, 173), h = smoothstep(0.62, 0.12, stone.x) * 0.55 + smoothstep(0.6, 0.1, fine.x) * 0.25;
     vec2 warp = uv + (vec2(fbm(uv, 7, 4, 179), fbm(uv, 7, 4, 181)) - 0.5) * 0.16;
     vec3 crazed = cells(warp, 5, 191);
     float crack = smoothstep(0.022, 0.0, crazed.y - crazed.x) * smoothstep(0.52, 0.66, fbm(uv, 3, 3, 193));
     vec3 col = vec3(0.70 + broad * 0.34) * (0.80 + stone.z * 0.34 * h + h * 0.16);
-    return vec4(col * (1.0 - crack * 0.55), h * (1.0 - crack) + broad * 0.10);
+    // The stones are rolled in flat. Standing out further, they look like leather.
+    return vec4(col * (1.0 - crack * 0.55), h * 0.42 * (1.0 - crack) + broad * 0.10);
   }
   vec4 slabs(vec2 uv) {
     vec2 p = uv * vec2(4.0, 4.0);

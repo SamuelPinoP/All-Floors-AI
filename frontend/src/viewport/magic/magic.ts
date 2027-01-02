@@ -3,15 +3,20 @@ import type { Fight } from "../../engine/fight";
 import type { Foe } from "../../engine/foes";
 import type { Quality } from "../quality";
 import type { SkyState } from "../skyModel";
+import { PLAIN_LOOK, type Spell, type SpellLook } from "../../engine/spells";
 import { Dark } from "./dark";
+import { dyed, dyeOf, PLAIN, type Dye } from "./dye";
 import { Earth, type Thud } from "./earth";
 import { Fire } from "./fire";
+import { Ghost } from "./ghost";
 import { Ice } from "./ice";
 import { around, takeLight, type Around } from "./light";
 import { Lightning } from "./lightning";
 import { Marks } from "./marks";
+import { Stone } from "./stone";
 import { Motes } from "./motes";
 import { EffectsPass } from "./pass";
+import { Touches } from "./touches";
 import { Trails } from "./trails";
 
 /** Where enemies' bodies are, for what sticks in them. */
@@ -21,6 +26,9 @@ export interface Bodies { boneAt(foe: Foe, at: THREE.Vector3): THREE.Object3D | 
 export class SpellLights {
   /** Eyes open wide at night, so the same light seems much brighter then. */
   bright = 1;
+  /** What the spell that asks for light now is dyed in, and how much light it throws. */
+  dye: Dye = PLAIN;
+  share = 1;
   private power = [0, 0];
 
   constructor(private around: Around) {}
@@ -30,10 +38,11 @@ export class SpellLights {
 
   /** `power` 1 is about as bright as a street lamp close by. */
   set(index: number, at: THREE.Vector3, colour: THREE.Color, power: number) {
+    power *= this.share;
     if (power <= this.power[index]) return;
     this.power[index] = power;
     this.around.glowAt.value[index].copy(at);
-    this.around.glowLight.value[index].copy(colour).multiplyScalar(power * 1.5 * this.bright);
+    this.around.glowLight.value[index].copy(dyed(colour, this.dye)).multiplyScalar(power * 1.5 * this.bright);
   }
 }
 
@@ -51,6 +60,10 @@ export interface Stage {
   lights: SpellLights;
   bodies: Bodies;
   height(x: number, z: number): number;
+  /** Everything that is drawn from now on belongs to this spell, and looks the way it does. Null is the way each kind looks by itself. */
+  wear(spell: Pick<Spell, "element" | "look"> | null): SpellLook;
+  /** What its light is dyed in. */
+  readonly dye: Dye;
   /** Shakes the view, more the closer it is. */
   shake(amount: number, at: THREE.Vector3): void;
 }
@@ -61,6 +74,8 @@ const SHARE = { low: 0.15, medium: 0.55, high: 1, ultra: 1 } as const;
 export class Magic {
   /** Drawn by `pass`, over the finished picture; or part of the world itself when there is no such pass. */
   readonly scene = new THREE.Scene();
+  /** What is as solid as the world and belongs into it: it has shadows, and the sun lights it. */
+  readonly solid: THREE.Object3D;
   readonly pass: EffectsPass | null;
   readonly lights: SpellLights;
   /** How far the view is pushed now, in metres. */
@@ -71,7 +86,10 @@ export class Magic {
   private fire: Fire;
   private lightning: Lightning;
   private dark: Dark;
+  private ghost: Ghost;
   private earth: Earth;
+  private stone: Stone;
+  private touches: Touches;
   private eye = new THREE.Vector3();
   private wind = new THREE.Vector3();
   private shaken = 0;
@@ -84,16 +102,28 @@ export class Magic {
     this.calm = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
     const motes = new Motes(Math.round(300 + 1100 * share), light, pictured), trails = new Trails(48, light, pictured), marks = pictured ? new Marks(light) : null;
     scene.add(motes, trails, ...(marks ? [marks] : []));
-    this.stage = { group: scene, around: light, pictured, share, motes, trails, marks, lights: this.lights, bodies, height, shake: (amount, at) => { this.shaken = Math.min(1, this.shaken + amount / (1 + (at.distanceTo(this.eye) / 9) ** 2)); } };
+    const wear = (spell: Pick<Spell, "element" | "look"> | null) => {
+      const look = spell?.look ?? PLAIN_LOOK;
+      motes.dye = trails.dye = this.lights.dye = spell ? dyeOf(spell) : PLAIN;
+      if (marks) marks.dye = motes.dye;
+      trails.share = look.trail;
+      this.lights.share = look.light;
+      return look;
+    };
+    this.stage = { group: scene, around: light, pictured, share, motes, trails, marks, lights: this.lights, bodies, height, wear, get dye() { return motes.dye; }, shake: (amount, at) => { this.shaken = Math.min(1, this.shaken + amount / (1 + (at.distanceTo(this.eye) / 9) ** 2)); } };
     this.ice = new Ice(this.stage);
     this.fire = new Fire(this.stage);
     this.lightning = new Lightning(this.stage);
     this.dark = new Dark(this.stage);
+    this.ghost = new Ghost(this.stage);
     this.earth = new Earth(this.stage);
+    this.stone = new Stone(this.stage, this.earth);
+    this.solid = this.stone.group;
+    this.touches = new Touches(this.stage);
   }
 
   /** Whether there is anything to see. */
-  get active() { return this.ice.busy || this.fire.busy || this.lightning.busy || this.dark.busy || this.stage.motes.all.length > 0 || this.stage.trails.busy || Boolean(this.stage.marks?.visible); }
+  get active() { return this.ice.busy || this.fire.busy || this.lightning.busy || this.dark.busy || this.ghost.busy || this.stone.busy || this.touches.busy || this.stage.motes.all.length > 0 || this.stage.trails.busy || Boolean(this.stage.marks?.visible); }
 
   /** One frame, after the fight has moved. */
   update(delta: number, fight: Fight, thuds: readonly Thud[], camera: THREE.Camera, sky: SkyState, picture: THREE.Texture | null, wind: THREE.Vector2) {
@@ -106,12 +136,17 @@ export class Magic {
     if (delta > 0) {
       for (const event of fight.happened) {
         const cast = "cast" in event ? event.cast : null, kind = cast?.spell.element;
+        stage.wear(cast?.spell ?? null);
         if (!kind || kind === "ice") this.ice.happen(event);
         else if (kind === "fire") this.fire.happen(event);
         else if (kind === "lightning") this.lightning.happen(event, cast);
+        else if (kind === "stone") this.stone.happen(event);
         this.dark.happen(event);
+        this.ghost.happen(event, cast);
         this.earth.happen(event);
+        if (event.what === "touches") { stage.wear(null); this.touches.happen(event, fight.feet); }
       }
+      stage.wear(null);
       for (const thud of thuds) this.earth.thud(thud);
     }
     const foes = fight.foes.map(({ foe }) => foe);
@@ -120,7 +155,12 @@ export class Magic {
     this.ice.update(delta, fight.casts);
     this.fire.update(delta, fight.casts, foes, this.eye);
     this.lightning.update(delta, fight.casts, foes, this.calm);
+    stage.wear(null);
     this.dark.update(delta, fight.fields, foes, this.eye);
+    this.ghost.update(delta, fight.casts);
+    this.stone.update(delta, fight.casts);
+    stage.wear(null);
+    this.touches.update(delta, fight, this.eye);
     this.wind.set(wind.x * 0.5, 0.02, wind.y * 0.5);
     stage.motes.update(delta, this.eye, this.wind);
     stage.trails.update(delta, this.eye);
@@ -136,6 +176,9 @@ export class Magic {
     this.fire.dispose();
     this.lightning.dispose();
     this.dark.dispose();
+    this.ghost.dispose();
+    this.stone.dispose();
+    this.touches.dispose();
     this.stage.motes.dispose();
     this.stage.trails.dispose();
     this.stage.marks?.dispose();

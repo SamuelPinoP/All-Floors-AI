@@ -1,7 +1,10 @@
 import * as THREE from "three";
 import type { SceneObject } from "../../types";
+import { HIT, type Ally } from "../../engine/allies";
+import { LIES } from "../../engine/fight";
+import { ATTACKS, Foe } from "../../engine/foes";
 import { walksAbout } from "../../lib/people";
-import { Person, type Doing, type Motion, type Worn } from "../character/person";
+import { Person, type Doing, type Motion } from "../character/person";
 import type { Pose } from "../poses";
 import type { Detail } from "./build";
 import type { Ground, Spot } from "./ground";
@@ -17,8 +20,10 @@ const NOTICE = 5;
 /** Further than this, nobody can see a shadow or a breath. */
 const FAR = 90;
 
-export const orderOf = (object: SceneObject, detail: Detail) => ({ look: object.person!, height: object.size[1], face: object.person!.face ? String(object.person!.face) : object.id, detail });
-const free = ({ worn }: Outfit) => { for (const { geometry } of worn) geometry.dispose(); };
+export const orderOf = (object: SceneObject, detail: Detail) => ({ look: object.person!, height: object.size[1], face: faceOf(object), detail });
+/** What the dice of somebody's face are thrown by. */
+export const faceOf = ({ id, person }: Pick<SceneObject, "id" | "person">) => (person?.face ? String(person.face) : id);
+export const free = ({ worn }: Outfit) => { for (const { geometry } of worn) geometry.dispose(); };
 
 type Model = "near" | "far";
 
@@ -53,7 +58,7 @@ interface Member {
 
 /** How somebody looks, without what they do or could tell. */
 function looksOf({ person, size }: SceneObject): string {
-  return JSON.stringify([{ ...person, doing: null, route: null, route_ends: null, persona: null }, size[1]]);
+  return JSON.stringify([{ ...person, doing: null, route: null, route_ends: null, persona: null, described: null }, size[1]]);
 }
 
 /** The people who live in a world. */
@@ -70,6 +75,8 @@ export class Crowd {
   /** Where people can walk, while Play lasts. Worked out only once somebody walks. */
   private world: (() => Ground) | null = null;
   private paths: Ground | null = null;
+  /** Those who fight at the player's side while a world is played. The fight says where they are and what they do. */
+  private allies: ReadonlyMap<string, Ally | Foe> = new Map();
   /** Whoever the player talks to, and whether they are saying something. */
   private talking: { id: string; speaks: boolean } | null = null;
   /** Set when somebody comes, goes or moves, so that talks and seats are looked up again. */
@@ -224,6 +231,12 @@ export class Crowd {
     }
   }
 
+  /** Hands over whoever fights, at the player's side or against them, or with null nobody. */
+  side(allies: readonly (Ally | Foe)[] | null) {
+    for (const id of this.allies.keys()) { const member = this.members.get(id); if (member) member.place.visible = true; }
+    this.allies = new Map((allies ?? []).map((ally) => [ally.home.id, ally]));
+  }
+
   /** Gives somebody the walk that goes with what they do, or with where they have to be. */
   private setOff(member: Member) {
     const { object, place, errand } = member, person = object.person!, home: Spot = [object.position[0], object.position[2]], now: Spot = [place.position.x, place.position.z];
@@ -251,6 +264,9 @@ export class Crowd {
     });
   }
 
+  /** Where everybody stands now. */
+  *bodies() { for (const { place: { position } } of this.members.values()) yield position; }
+
   /** Whether somebody can step from one place to the next without walking into anyone. Stepping away from them always works. */
   passes(x: number, z: number, toX: number, toZ: number): boolean {
     for (const { place: { position } } of this.members.values()) {
@@ -275,7 +291,13 @@ export class Crowd {
 
   /** What somebody does right now: who they look at, and whose turn it is to speak. */
   private motion(member: Member, player: THREE.Vector3 | null): Motion {
-    const { object, place, talk, seat, stroll } = member, eyes = place.position.y + object.size[1] * 0.93;
+    const { object, place, talk, seat, stroll } = member, eyes = place.position.y + object.size[1] * 0.93, ally = this.allies.get(object.id);
+    const sleeps = ally instanceof Foe && ally.sleeps > 0;
+    if (ally && (ally.pace > 0.05 || ally.doing !== "rest" || sleeps)) {
+      // A blow is one hand that draws back and shoots forward. Whoever is down sits on the ground until they have their breath back.
+      const { lands, over } = ally instanceof Foe ? ATTACKS[ally.attack.how] : HIT, cast = ally.doing !== "strike" ? undefined : ally.since < lands ? ally.since / lands : Math.min(2, 1 + (ally.since - lands) / (over - lands));
+      return { speed: ally.pace, height: 0, doing: ally.beaten || sleeps ? "sit" : "stand", seat: 0.03, cast };
+    }
     const does = member.errand ? "walk" : object.person?.doing ?? "stand", listens = this.talking?.id === object.id;
     if (listens && player) {
       const { x, z } = place.position, turn = Math.atan2(player.x - x, player.z - z) - place.rotation.y;
@@ -310,7 +332,16 @@ export class Crowd {
     const bodies: Body[] = [...this.members.values()].map(({ stroll, place }) => stroll ?? { x: place.position.x, z: place.position.z, vx: 0, vz: 0 });
     for (const { x, z } of others) bodies.push({ x, z, vx: 0, vz: 0 });
     for (const member of this.members.values()) {
-      const { stroll, object, place, target } = member;
+      const { stroll, object, place, target } = member, ally = this.allies.get(object.id);
+      if (ally && !(this.talking?.id === object.id && ally.doing === "rest")) {
+        // An enemy that is beaten sinks away in the end.
+        const gone = ally instanceof Foe && ally.beaten ? Math.max(0, (ally.since - LIES + 2) / 2) : 0;
+        place.visible = gone < 1;
+        place.position.set(ally.x, this.surface(ally.x, ally.z) + (ally instanceof Foe ? ally.lift : 0) - gone * 0.8, ally.z);
+        place.rotation.y = ally.turn;
+        target.updateMatrixWorld();
+        continue;
+      }
       if (this.talking?.id === object.id && others.length) {
         // Whoever sits stays seated, and the others turn to the player.
         const turn = Math.atan2(others[0].x - place.position.x, others[0].z - place.position.z) - place.rotation.y;
@@ -375,18 +406,25 @@ export class Crowd {
     await this.tailor.pictures.ready();
   }
 
-  /** People in the pose they have now, standing at the origin, with their pictures however far away they are. */
-  async still(detail: Detail, only?: string): Promise<Map<string, Worn[]>> {
-    await this.ready();
-    const found = new Map<string, Worn[]>();
-    await Promise.all([...this.members.values()].map(async ({ object, person }) => {
-      if (!person || (only && object.id !== only)) return;
-      const outfit = await this.tailor.dress(orderOf(object, detail));
-      found.set(object.id, person.still(outfit.worn).map(({ geometry, material }) => ({ geometry: geometry.rotateY(Math.PI), material })));
-      free(outfit);
-    }));
+  /** Somebody who needn't be in the world, standing at ease at the origin and facing +z, with their pictures read.
+   * Whoever asks frees what they wear, and with it the surfaces painted for them, by disposing of the model's geometry. */
+  async alone(object: SceneObject): Promise<THREE.Group> {
+    const outfit = await this.tailor.dress(orderOf(object, "middle")), person = new Person(outfit);
+    person.wear(outfit.worn);
+    for (let i = 0; i < 12 || person.blinks; i++) person.animate(0.1, { speed: 0, height: 0, doing: "stand" }, () => 0);
+    // People face -z, and whoever looks at an object looks at its front from +z.
+    person.group.rotation.y = Math.PI;
     await this.tailor.pictures.ready();
-    return found;
+    return new THREE.Group().add(person.group);
+  }
+
+  /** Bodies and clothes for a file, however far away people are. Whoever asks frees them. */
+  async outfits(detail: Detail, only?: string): Promise<Map<string, Outfit>> {
+    await this.ready();
+    const found = await Promise.all([...this.members.values()].filter(({ object, person }) => person && (!only || object.id === only))
+      .map(async ({ object }) => [object.id, await this.tailor.dress(orderOf(object, detail))] as const));
+    await this.tailor.pictures.ready();
+    return new Map(found);
   }
 
   clear() {

@@ -1,9 +1,11 @@
 import * as THREE from "three";
 import type { Preview } from "../types";
 import { BANK_REACH, groundUse } from "./groundUse";
-import { SURFACE_METRES, type GroundTextures } from "./groundTextures";
+import { RIVERSIDE } from "./surroundings";
+import { MASSIF, MASSIF_METRES, SURFACE_METRES, type GroundTextures } from "./groundTextures";
 import { canvasOf } from "./picture";
 import { rocksOf } from "./scenery/rockPlaces";
+import { GrassPaint } from "./grassPaint";
 import { SEAM_M, landsOf } from "./lands";
 import type { Quality } from "./quality";
 import { WET_GLSL, type MirrorUniforms } from "./reflections";
@@ -111,6 +113,15 @@ export const GROUND_RULES = /* glsl */ `
 
   ${GROUND_NOISE}
   ${GROUND_VARIES}
+  // The grass that somebody chose for this spot: its colour and how much that counts, and how tall, thick, dry and flowery it is.
+  uniform highp sampler2DArray groundGrass;
+  uniform float groundGrown;
+  void groundGrassAt(vec2 at, out vec4 colour, out vec4 grows) {
+    // The rim of a brush stroke wanders a little, as grass does.
+    vec2 spot = at + (vec2(groundNoise(at * 0.7), groundNoise(at * 0.7 + 40.0)) - 0.5) * 1.8, uv = clamp(spot / groundSize + 0.5, 0.0, 1.0);
+    colour = textureLod(groundGrass, vec3(uv, 0.0), 0.0);
+    grows = textureLod(groundGrass, vec3(uv, 1.0), 0.0) * vec4(3.0, 2.0, 2.0, 3.0) - vec4(0.0, 0.0, 1.0, 0.0);
+  }
   // The lake at this spot: its centre, radius and level. No lake has no radius.
   vec4 groundLakeAt(vec2 at) {
     vec4 found = vec4(0.0);
@@ -163,6 +174,8 @@ export const GROUND_RULES = /* glsl */ `
       groundPaved += share * float(kind.w > 5.5); groundSandy += share * float(kind.w > 2.5 && kind.w < 3.5);
     }
   }
+  // How near a river of the scenery is, from 0 to 16. Only the ground itself knows it.
+  float groundSide = 0.0;
   // Metres from a river's edge, below 0 in the river.
   float groundBank(float mark) { return (mark - 0.5) * ${(BANK_REACH * 2).toFixed(1)}; }
   void groundWeights(vec3 at, vec3 up, out float weight[7], out float broad, out float local, out float beyond, out float woods) {
@@ -183,6 +196,7 @@ export const GROUND_RULES = /* glsl */ `
     wild.g = smoothstep(4.5, 1.0, at.y - groundWaterAt(at.xz));
     mask = mix(mask, wild, smoothstep(0.0, 0.16, beyond));
     wear = mix(wear, vec4(0.0, 0.0, 0.0, 1.0), smoothstep(0.0, 0.012, beyond));
+    if (beyond > 0.0) wear.a = min(wear.a, 1.0 - groundSide / 16.0);
     // A river's bed is sand and its banks are bare soil, both with an uneven edge.
     float bank = groundBank(wear.a);
     mask.g = mix(smoothstep(0.7, -0.5, bank - groundShore + (local - 0.5) * 3.2), mask.g, smoothstep(5.0, 7.5, bank));
@@ -226,10 +240,33 @@ export const GROUND_SURFACES = /* glsl */ `
   uniform vec3 groundTints[KINDS * 7];
   uniform float groundRain;
   ${RINGS_GLSL}
+  uniform float groundAsMap, groundFaint;
+  uniform vec3 groundReach; // the lowest and the highest ground, and how far apart lines of the same height are
+  // Colours by height, as on a map, with a line every few metres and a thicker one every fifth.
+  vec3 groundByHeight(float y) {
+    float t = clamp((y - groundReach.x) / max(0.01, groundReach.y - groundReach.x), 0.0, 1.0);
+    vec3 tint = mix(vec3(0.10, 0.27, 0.12), vec3(0.42, 0.50, 0.17), smoothstep(0.0, 0.3, t));
+    tint = mix(tint, vec3(0.62, 0.42, 0.18), smoothstep(0.3, 0.55, t));
+    tint = mix(tint, vec3(0.33, 0.17, 0.10), smoothstep(0.55, 0.8, t));
+    tint = mix(tint, vec3(0.90), smoothstep(0.82, 1.0, t));
+    float lines = y / groundReach.z, wide = max(1e-4, fwidth(lines)), off = abs(fract(lines + 0.5) - 0.5) / wide;
+    float major = abs(fract(lines / 5.0 + 0.5) - 0.5) * 5.0 / wide;
+    float ink = max((1.0 - smoothstep(0.4, 1.4, off)) * 0.45, (1.0 - smoothstep(0.9, 2.2, major)) * 0.75) * (1.0 - smoothstep(0.35, 0.8, wide));
+    return tint * tint * (1.0 - ink);
+  }
+  // Seen from outside, the land past the world's edge is only there to show where the world lies.
+  vec3 groundPastEdge(vec3 colour, vec2 at) {
+    float past = max(abs(at.x), abs(at.y)) - groundSize * 0.5, line = groundSize * 0.004;
+    colour = mix(colour, vec3(0.06) + dot(colour, vec3(0.2126, 0.7152, 0.0722)) * 0.5, step(0.0, past) * 0.85);
+    return colour + vec3(0.5) * smoothstep(line, line * 0.4, abs(past));
+  }
   varying vec3 vGroundAt;
   varying vec3 vGroundUp;
-  const float GROUND_METRES[7] = float[7](${SURFACE_METRES.map((metres) => metres.toFixed(2)).join(", ")});
-  float groundRough = 1.0, groundShade = 1.0, groundGloss = 0.0, groundPool = 0.0, groundVast = 0.0;
+  #ifdef GROUND_RIVERS
+  varying float vGroundRiver;
+  #endif
+  const float GROUND_METRES[8] = float[8](${[...SURFACE_METRES, MASSIF_METRES].map((metres) => metres.toFixed(2)).join(", ")});
+  float groundRough = 1.0, groundShade = 1.0, groundGloss = 0.0, groundPool = 0.0, groundVast = 0.0, groundFar = 0.0;
   vec3 groundNormal = vec3(0.0, 1.0, 0.0);
   // A surface's colour here, between the kinds of land that meet.
   vec3 groundTint(int layer) {
@@ -280,22 +317,47 @@ export const GROUND_SURFACES = /* glsl */ `
       vec4 shape = sx * side.x + sy * side.y + sz * side.z;
       bump = vec3(0.0, sx.y, sx.x) * side.x + vec3(sy.x, 0.0, sy.y) * side.y + vec3(sz.x, sz.y, 0.0) * side.z;
       // Broad faces and ledges, seen from far away.
-      groundTap(layer, at.zy * 0.16, dx.zy * 0.16, dy.zy * 0.16, cx, sx);
-      groundTap(layer, at.xz * 0.16, dx.xz * 0.16, dy.xz * 0.16, cy, sy);
-      groundTap(layer, at.xy * 0.16, dx.xy * 0.16, dy.xy * 0.16, cz, sz);
+      groundTap(${MASSIF}, at.zy * 0.16, dx.zy * 0.16, dy.zy * 0.16, cx, sx);
+      groundTap(${MASSIF}, at.xz * 0.16, dx.xz * 0.16, dy.xz * 0.16, cy, sy);
+      groundTap(${MASSIF}, at.xy * 0.16, dx.xy * 0.16, dy.xy * 0.16, cz, sz);
       vec4 broad = cx * side.x + cy * side.y + cz * side.z;
-      colour.rgb = mix(colour.rgb, broad.rgb, 0.35 + far * 0.35);
-      bump += (vec3(0.0, sx.y, sx.x) * side.x + vec3(sy.x, 0.0, sy.y) * side.y + vec3(sz.x, sz.y, 0.0) * side.z) * 0.9;
+      // Close by this copy is only soft patches, because each of its points is as wide as a hand.
+      float stands = smoothstep(3.0, 20.0, groundFar);
+      colour.rgb = mix(colour.rgb, broad.rgb, mix(0.14, 0.35, stands) + far * 0.35);
+      bump += (vec3(0.0, sx.y, sx.x) * side.x + vec3(sy.x, 0.0, sy.y) * side.y + vec3(sz.x, sz.y, 0.0) * side.z) * mix(0.22, 0.9, stands);
       finish = shape.zw;
+      // A mountain seen from across the valley: gullies that run down its faces, buttresses between them, and broken ground on top.
+      // Without them a cliff would be as smooth as plaster from there.
+      float massive = smoothstep(25.0, 140.0, groundFar);
+      if (massive > 0.0) {
+        const vec2 fall = vec2(0.046, 0.017);
+        groundTap(${MASSIF}, at.zy * fall, dx.zy * fall, dy.zy * fall, cx, sx);
+        groundTap(${MASSIF}, at.xz * 0.034, dx.xz * 0.034, dy.xz * 0.034, cy, sy);
+        groundTap(${MASSIF}, at.xy * fall, dx.xy * fall, dy.xy * fall, cz, sz);
+        vec4 mass = cx * side.x + cy * side.y + cz * side.z;
+        float deep = mass.a + 0.35 * (broad.a - 0.5);
+        colour.rgb *= mix(1.0, mix(0.40, 1.16, smoothstep(0.14, 0.72, deep)), massive);
+        bump = bump * (1.0 - 0.35 * massive) + (vec3(0.0, sx.y * 0.5, sx.x) * side.x + vec3(sy.x, 0.0, sy.y) * side.y + vec3(sz.x, sz.y * 0.5, 0.0) * side.z) * 2.7 * massive;
+      }
     #else
       groundFlat(layer, at, dx, dy, far, 0.0, colour, bump, finish);
     #endif
+  }
+  float groundDrifts(vec2 at) {
+    vec2 wind = mat2(0.80, -0.60, 0.60, 0.80) * at;
+    wind.x += groundNoise(at * 0.13) * 5.0;
+    float ridge = groundNoise(wind * vec2(0.34, 0.085)), fine = groundNoise(wind * vec2(1.7, 0.42) + 11.0);
+    return ridge * 0.72 + pow(fine, 1.5) * 0.24 + groundNoise(at * 5.0) * 0.04;
   }
   vec3 groundSurface(float distance) {
     vec3 at = vGroundAt, up = normalize(vGroundUp), dx = dFdx(at), dy = dFdy(at);
     float far = smoothstep(12.0, 110.0, distance), patchwork = smoothstep(0.38, 0.62, groundNoise(at.xz * 0.31 + 21.0));
     groundVast = smoothstep(80.0, 380.0, distance);
+    groundFar = distance;
     float weight[7], broad, local, beyond, woods;
+    #ifdef GROUND_RIVERS
+    groundSide = max(0.0, vGroundRiver - ${RIVERSIDE.toFixed(1)});
+    #endif
     groundWeights(at, up, weight, broad, local, beyond, woods);
 
     // Where two surfaces meet, the higher parts of each show through the other.
@@ -308,6 +370,25 @@ export const GROUND_SURFACES = /* glsl */ `
       float w = pow(weight[i], 1.5) * (0.12 + pow(colour.a, 2.0) * 3.0 * (1.0 - weight[i]) + weight[i]);
       vec3 shown = colour.rgb * groundTint(i);
       if (i == 0) shown *= groundMeadow(broad, local);
+      if (i == 0 && groundGrown > 0.5) {
+        vec4 own, grows;
+        groundGrassAt(at.xz, own, grows);
+        // Its own light and dark, in the chosen colour.
+        vec3 plain = colour.rgb / max(textureLod(groundColour, vec3(0.5, 0.5, 0.0), 12.0).rgb, vec3(0.02));
+        shown = shown * (1.0 - own.a) + own.rgb * plain * 0.80;
+        vec3 straw = mix(vec3(0.62, 0.54, 0.33), own.rgb * 0.75 + 0.12, own.a) * plain;
+        shown = mix(shown, straw, max(grows.z, 0.0) * 0.65);
+        shown *= mix(vec3(1.0), vec3(0.86, 1.05, 0.80), max(-grows.z, 0.0) * (1.0 - own.a));
+      }
+      #ifdef GROUND_DETAILED
+      // Wind shapes snow: long low drifts with a steep side, and hollows that only the sky lights. Flat, it would be a white sheet.
+      if (i == 4) {
+        float here = groundDrifts(at.xz);
+        vec2 slope = vec2(groundDrifts(at.xz + vec2(0.3, 0.0)), groundDrifts(at.xz + vec2(0.0, 0.3))) - here;
+        bump -= vec3(slope.x, 0.0, slope.y) * 1.15 * (1.0 - 0.6 * groundVast);
+        shown *= mix(vec3(0.84, 0.89, 0.96), vec3(0.98, 0.975, 0.965), smoothstep(0.25, 0.70, here)) * (0.95 + broad * 0.06);
+      }
+      #endif
       // Woods on far hills: darker, cooler and rough like treetops.
       if (i == 0) shown *= mix(vec3(1.0), vec3(0.44, 0.56, 0.42) * (0.75 + 0.5 * groundNoise(at.xz * 0.16)), woods);
       if (i == 2) shown *= mix(1.0, 0.70 + 0.55 * groundNoise(vec2(at.y * 0.34 + local * 1.3 + broad * 2.0, 0.5)), groundLayers);
@@ -317,7 +398,8 @@ export const GROUND_SURFACES = /* glsl */ `
     sum /= total; bumps /= total; finishes /= total;
     sum *= 0.88 + broad * 0.24;
     float water = groundWaterAt(at.xz), wet = 1.0 - smoothstep(water + 0.05, water + 0.7 + local * 0.5, at.y);
-    if (beyond < 0.001) wet = max(wet, smoothstep(0.4, -1.4, groundBank(texture2D(groundWear, at.xz / groundSize + 0.5).a) + (local - 0.5) * 1.6));
+    float riverside = beyond < 0.001 ? texture2D(groundWear, at.xz / groundSize + 0.5).a : 1.0 - groundSide / 16.0;
+    wet = max(wet, smoothstep(0.4, -1.4, groundBank(riverside) + (local - 0.5) * 1.6));
     sum *= mix(1.0, 0.46, wet);
     // Water fills the dips of damp ground, and from afar its glints are too small to see.
     groundRough = mix(finishes.x, mix(0.36, 0.75, far), wet * 0.85);
@@ -352,6 +434,13 @@ export const GROUND_SURFACES = /* glsl */ `
 export interface WeatherUniforms { groundRain: THREE.IUniform<number>; groundFresh: THREE.IUniform<number>; rainfall: THREE.IUniform<number>; rainClock: THREE.IUniform<number> }
 const DRY: WeatherUniforms = { groundRain: { value: 0 }, groundFresh: { value: 0 }, rainfall: { value: 0 }, rainClock: { value: 0 } };
 
+/** The lowest and the highest ground, and how many metres apart lines of the same height are drawn. */
+export function heightRange({ terrain: { heights } }: Pick<Preview, "terrain">): [number, number, number] {
+  let low = Infinity, high = -Infinity;
+  for (const height of heights) { low = Math.min(low, height); high = Math.max(high, height); }
+  return [low, high, [1, 2, 5, 10, 20, 25, 50].find((step) => (high - low) / step <= 24) ?? 50];
+}
+
 export interface TerrainSurface {
   material: THREE.MeshStandardMaterial;
   /** What the ground's shader reads, for others that follow the same rules. */
@@ -363,6 +452,8 @@ export interface TerrainSurface {
   look: Look;
   /** A picture of the ground from straight above, for programs that can't draw it themselves. */
   picture: (renderer: THREE.WebGLRenderer, ground: THREE.BufferGeometry[], side: number, reach?: number) => HTMLCanvasElement;
+  /** The grass that somebody chose or painted. */
+  grow: (preview: Preview) => void;
   /** Redraw what trees, roads and buildings do to the ground after an edit. */
   update: (preview: Preview) => void;
   dispose: () => void;
@@ -395,9 +486,12 @@ export function createTerrainSurface(
   };
   const lakes = (preview.water.bodies ?? []).filter((body) => body.kind === "lake").sort((a, b) => b.radius_m - a.radius_m).slice(0, LAKES);
   const filled = <T,>(length: number, of: (index: number) => T) => Array.from({ length }, (_, index) => of(index));
+  const grass = new GrassPaint(size);
+  grass.set(preview.grass);
   const maskMap = image(cover, n), wearMap = image(groundUse(preview, 512, rocksOf(preview)), 512);
   const uniforms = {
     groundColour: { value: textures.colour }, groundShape: { value: textures.shape },
+    groundGrass: grass.groundGrass, groundGrown: grass.groundGrown,
     groundMasks: { value: maskMap }, groundWear: { value: wearMap },
     groundTints: { value: filled(KINDS, (kind) => (kinds[kind] ?? kinds[0]).look.tints).flat().map((tint) => {
       const shade = new THREE.Color().setStyle(tint, THREE.LinearSRGBColorSpace);
@@ -416,6 +510,7 @@ export function createTerrainSurface(
     groundWoods: { value: look.base === 0 && preview.theme !== "post_apocalyptic" ? 0.85 : 0 },
     groundEdge: { value: new THREE.Vector4(...rim) },
     groundWater: { value: hasSeaSurface(preview.water) ? preview.water.level_m : -1e5 },
+    groundAsMap: { value: 0 }, groundFaint: { value: 0 }, groundReach: { value: new THREE.Vector3(...heightRange(preview)) },
     groundLakes: { value: filled(LAKES, (index) => (lakes[index]
       ? new THREE.Vector4(...lakes[index].center, lakes[index].radius_m, lakes[index].level_m) : new THREE.Vector4())) },
     groundLakeAreas: { value: filled(LAKES, (index) => new THREE.Vector4(...(lakes[index]?.area ?? [-1e5, -1e5, 1e5, 1e5]))) },
@@ -425,15 +520,18 @@ export function createTerrainSurface(
   const material = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 }), wet = Boolean(street) && look.base === 6 && quality.detailedGround;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms, wet ? { ...street!.mirror, groundFilm: street!.film } : {});
-    shader.vertexShader = VERTEX + shader.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
+    shader.vertexShader = `${VERTEX}attribute float riverside;\nvarying float vGroundRiver;\n` + shader.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
+      vGroundRiver = riverside;
       vGroundAt = (modelMatrix * vec4(position, 1.0)).xyz;
       vGroundUp = mat3(modelMatrix) * normal;`);
-    shader.fragmentShader = "#define OWN_WEATHER\n" + (quality.detailedGround ? "#define GROUND_DETAILED\n" : "") + (wet ? "#define WET_GROUND\nuniform float groundFilm;\n" : "") + GROUND_SURFACES + shader.fragmentShader
+    shader.fragmentShader = "#define OWN_WEATHER\n#define GROUND_RIVERS\n" + (quality.detailedGround ? "#define GROUND_DETAILED\n" : "") + (wet ? "#define WET_GROUND\nuniform float groundFilm;\n" : "") + GROUND_SURFACES + shader.fragmentShader
       .replace("#include <common>", wet ? `#include <common>\n${WET_GLSL}` : "#include <common>")
       .replace("#include <opaque_fragment>", wet ? `
         if (groundGloss > 0.01) outgoingLight = wetStreet(outgoingLight, getIBLRadiance(geometryViewDir, normal, 0.25), vGroundAt, groundNormal, groundGloss);
         #include <opaque_fragment>` : "#include <opaque_fragment>")
-      .replace("#include <map_fragment>", "diffuseColor.rgb *= groundSurface(length(vViewPosition));")
+      .replace("#include <map_fragment>", `diffuseColor.rgb *= groundSurface(length(vViewPosition));
+        if (groundAsMap > 0.5) diffuseColor.rgb = groundByHeight(vGroundAt.y);
+        if (groundFaint > 0.5) diffuseColor.rgb = groundPastEdge(diffuseColor.rgb, vGroundAt.xz);`)
       .replace("#include <roughnessmap_fragment>", "float roughnessFactor = groundRough;")
       .replace("#include <normal_fragment_maps>", "normal = normalize((viewMatrix * vec4(groundNormal, 0.0)).xyz);")
       .replace("#include <aomap_fragment>", `
@@ -471,10 +569,11 @@ export function createTerrainSurface(
   };
   return {
     material, uniforms, picture, cover, look, use: wearMap.image.data as Uint8Array,
+    grow: (next) => grass.set(next.grass),
     update: (next) => {
       (wearMap.image.data as Uint8Array).set(groundUse(next, 512, rocksOf(next)));
       wearMap.needsUpdate = true;
     },
-    dispose: () => { material.dispose(); maskMap.dispose(); wearMap.dispose(); },
+    dispose: () => { material.dispose(); maskMap.dispose(); wearMap.dispose(); grass.dispose(); },
   };
 }

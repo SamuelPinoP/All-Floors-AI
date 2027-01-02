@@ -267,7 +267,7 @@ export const BLOOM = /* glsl */ `
     point.y -= dot(off.xz, bend) / max(stem.y, 0.05) * 0.8;
     facing = normalize(facing + vec3(bend.x, 0.0, bend.y) * 0.8 + coverSun * 0.12);
     // Every plant has a shade of its own.
-    vec3 petal = coverPetal * (0.86 + dice.w * 0.22) * mix(vec3(1.0), vec3(1.05, 0.96, 1.08), dice.z);
+    vec3 petal = coverPetals3(coverPetal) * (0.86 + dice.w * 0.22) * mix(vec3(1.0), vec3(1.05, 0.96, 1.08), dice.z);
     vCover = mix(dye.rgb * mix(vec3(1.0), coverTint, 0.6), dye.rgb * petal, dye.a);
     vBlade = vec4(cut.x, position.y, 0.55, cut.y);
   }

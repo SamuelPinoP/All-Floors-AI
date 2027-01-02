@@ -8,6 +8,8 @@ import { Dialog } from "../ui/Dialog";
 import { FieldGroup, Select, Slider } from "../ui/Field";
 import { Tabs } from "../ui/Panel";
 import type { QualityChoice, QualityLevel } from "../viewport/quality";
+import type { UpdateNews } from "../lib/studioWindow";
+import { AboutWindow } from "./AboutWindow";
 import { QualityField } from "./QualityField";
 import "./SettingsDialog.css";
 
@@ -18,11 +20,11 @@ const MADE_WITH = [
 ];
 
 /** The studio's own settings, every shortcut, and what this program is. */
-export function SettingsDialog({ tab, onTab, settings, onChange, quality, level, onQuality, system, onGreet, onClose }: {
+export function SettingsDialog({ tab, onTab, settings, onChange, quality, level, onQuality, system, news, onGreet, onClose }: {
   tab: SettingsTab; onTab: (tab: SettingsTab) => void; settings: Settings; onChange: (settings: Settings) => void;
   /** `level` is what Automatic settled on for the open world. */
   quality: QualityChoice; level?: QualityLevel; onQuality: (choice: QualityChoice) => void;
-  system: SystemInfo | null;
+  system: SystemInfo | null; news: UpdateNews | null;
   /** Shows the first steps again. */
   onGreet: () => void; onClose: () => void;
 }) {
@@ -42,9 +44,11 @@ export function SettingsDialog({ tab, onTab, settings, onChange, quality, level,
           <FieldGroup title="Looking">
             <Slider label="Field of view" unit="°" min={LIMITS.field[0]} max={LIMITS.field[1]} step={1} value={settings.field} onChange={(field) => set({ field })} />
             <Slider label="Mouse speed" min={LIMITS.mouse[0]} max={LIMITS.mouse[1]} step={0.1} value={settings.mouse} onChange={(mouse) => set({ mouse })} />
+            <Slider label="Mouse speed in Play" min={LIMITS.look[0]} max={LIMITS.look[1]} step={0.1} value={settings.look} onChange={(look) => set({ look })} />
           </FieldGroup>
           <FieldGroup title="Sound">
             <Slider label="Volume in Play" unit="%" min={LIMITS.sound[0]} max={LIMITS.sound[1]} step={5} value={settings.sound} onChange={(sound) => set({ sound })} />
+            <Slider label="Music in Play" unit="%" min={LIMITS.music[0]} max={LIMITS.music[1]} step={5} value={settings.music} onChange={(music) => set({ music })} />
           </FieldGroup>
           <FieldGroup title="Snapping">
             <div className="settings__pair">
@@ -75,6 +79,7 @@ export function SettingsDialog({ tab, onTab, settings, onChange, quality, level,
         {tab === "about" && <>
           <p className="settings__version">All Floors AI {system?.app.version}</p>
           <p>A studio that turns words into 3D worlds you can walk in. It runs on this PC and is free. Your words, pictures and worlds never leave it.</p>
+          <AboutWindow news={news} onLocalAi={() => { onClose(); window.dispatchEvent(new Event("open-local-ai")); }} />
           <dl className="settings__facts">
             {system?.app.data_folder && <div><dt>Your worlds</dt><dd className="settings__path">{system.app.data_folder}</dd></div>}
             <div><dt>License</dt><dd>{system?.app.license ?? "MIT"}</dd></div>

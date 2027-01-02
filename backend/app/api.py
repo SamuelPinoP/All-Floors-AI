@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app import __version__
+from app.clearing import build_clearing
 from app.config import Settings
 from app.engines.game_export import GameOptions, PlayerMissing, export_game, makes_windows_apps
 from app.engines.play_export import export_godot
@@ -26,37 +27,26 @@ from app.sample import SAMPLE_PROMPT
 from app.services import floor_files
 from app.services import own_models
 from app.services.asset_library import import_obj
+from app.services.designs import NoDesign
 from app.services.floors import PlaceRequest, TogetherRequest
 from app.services.foliage import Coordinate
 from app.services.generation import EventEmitter, GenerationError, ProjectNotFound
 from app.services.picture_prompt import Grid
 from app.services.characters import answer, greeting, persona_of
-from app.services.play_quest import create_quest
 from app.services.scene_edits import SceneEditBatch, SceneEditError
+from app.services.spells import MOST_KEPT, Spell, to_keep
 from app.services.starters import starters
+from app.services import handover, own_sounds, programs
 from app.world_file import MAX_FILE_BYTES, WorldFileError
 
 log = logging.getLogger("prompt2world.api")
 router = APIRouter(prefix="/api")
+# Fifteen minutes of stereo at the best quality.
+MOST_SENT = 400_000_000
+NO_FOLDER = "This folder is gone from your PC. Take the sound further once more."
 MAX_PICTURE_BYTES = 500_000
 # A dense city is about 60 MB.
 MAX_WORLD_BYTES = 400_000_000
-
-
-class PlayQuestRequest(BaseModel):
-    object_id: str = Field(min_length=1, max_length=80)
-
-
-@router.post("/projects/{project_id}/play/quest")
-async def generate_play_quest(project_id: str, body: PlayQuestRequest, request: Request) -> dict[str, Any]:
-    project = request.app.state.store.get(project_id)
-    if project is None:
-        raise HTTPException(status_code=404, detail="Project not found.")
-    objects = (project.get("preview") or {}).get("objects") or []
-    obj = next((item for item in objects if item.get("id") == body.object_id), None)
-    if obj is None:
-        raise HTTPException(status_code=404, detail="Scene object not found.")
-    return await create_quest(obj, request.app.state.manager, request.app.state.settings.model_configured)
 
 
 class TalkRequest(BaseModel):
@@ -119,6 +109,10 @@ class RenameProjectRequest(BaseModel):
     name: str = Field(min_length=1, max_length=60)
 
 
+class NewName(BaseModel):
+    name: str = Field(min_length=1, max_length=80, pattern=r"\S")
+
+
 class NewFloorRequest(BaseModel):
     """A map under a bigger world: described in words, cut from the land there, or a world that is there already."""
 
@@ -177,6 +171,8 @@ class ChatEditRequest(BaseModel):
     looking_at: tuple[Coordinate, Coordinate] | None = None
     # Where Play begins and which way the player looks then, as x, z and the turn. An enemy to fight stands ahead of it.
     play_from: tuple[Coordinate, Coordinate, Coordinate] | None = None
+    # Where the person looks from, as x and z, so that left and right are theirs.
+    looking_from: tuple[Coordinate, Coordinate] | None = None
 
     @field_validator("message", mode="before")
     @classmethod
@@ -485,8 +481,9 @@ async def save_world_file(project_id: str, request: Request) -> Response:
         raise HTTPException(status_code=404, detail="Project not found.")
     picture = await asyncio.to_thread(store.picture, project_id)
     try:
-        floors, models = request.app.state.generation.floors, _settings(request).models_dir
-        content = await asyncio.to_thread(floor_files.save, store, floors, project, picture, models)
+        floors, kept = request.app.state.generation.floors, _settings(request)
+        content = await asyncio.to_thread(
+            floor_files.save, store, floors, project, picture, kept.models_dir, kept.sounds_dir)
     except WorldFileError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     filename = "".join(c if c.isascii() and c.isalnum() or c in "-_" else "-" for c in project["name"])
@@ -503,10 +500,24 @@ async def open_world_file(request: Request) -> dict[str, Any]:
         if len(raw) > MAX_FILE_BYTES:
             raise HTTPException(status_code=413, detail="This world file is too large to open.")
     try:
-        return await asyncio.to_thread(floor_files.open_file, request.app.state.store, bytes(raw),
-                                       _settings(request).models_dir)
+        kept = _settings(request)
+        return await asyncio.to_thread(
+            floor_files.open_file, request.app.state.store, bytes(raw), kept.models_dir, kept.sounds_dir)
     except WorldFileError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/samples/clearing", status_code=201)
+async def open_clearing(request: Request) -> dict[str, Any]:
+    """A copy of the clearing that ships with the studio, to walk through and to change."""
+    store = request.app.state.store
+
+    def make() -> dict[str, Any]:
+        world = build_clearing()
+        project = store.create(name=world["name"], prompt=world["prompt"])
+        return store.save_generation(project["id"], **world)
+
+    return await asyncio.to_thread(make)
 
 
 @router.post("/projects/{project_id}/export/godot")
@@ -543,7 +554,8 @@ async def export_playable_game(project_id: str, body: GameRequest, request: Requ
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found.")
     picture = await asyncio.to_thread(store.picture, project_id)
-    options = GameOptions(**body.model_dump(), own_models=_settings(request).models_dir)
+    kept = _settings(request)
+    options = GameOptions(**body.model_dump(), own_sounds=kept.sounds_dir, own_models=kept.models_dir)
     player = _settings(request).frontend_dist / "game"
     try:
         content = await asyncio.to_thread(export_game, project, options, player, picture)
@@ -594,6 +606,26 @@ async def list_assets(project_id: str, request: Request) -> dict[str, Any]:
     return {"assets": [_asset_summary(entry) for entry in project["asset_library"].values()]}
 
 
+@router.get("/created")
+async def list_created(request: Request) -> dict[str, Any]:
+    """What somebody made or brought in, in any world. The newest is first."""
+    made = await asyncio.to_thread(request.app.state.store.created)
+    return {"created": [_asset_summary(entry) | {key: entry[key] for key in ("person", "prop_kind") if entry.get(key)}
+                        for entry in made.values()]}
+
+
+@router.patch("/created/{made}", status_code=204)
+async def name_created(made: str, body: NewName, request: Request) -> None:
+    if not await asyncio.to_thread(request.app.state.store.name_created, made, body.name.strip()):
+        raise HTTPException(status_code=404, detail="This isn't in your list any more.")
+
+
+@router.delete("/created/{made}", status_code=204)
+async def drop_created(made: str, request: Request) -> None:
+    if not await asyncio.to_thread(request.app.state.store.drop_created, made):
+        raise HTTPException(status_code=404, detail="This isn't in your list any more.")
+
+
 @router.post("/projects/{project_id}/assets/import")
 async def import_asset(project_id: str, body: ImportAssetRequest, request: Request) -> dict[str, Any]:
     try:
@@ -606,6 +638,50 @@ async def import_asset(project_id: str, body: ImportAssetRequest, request: Reque
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found.")
     return _asset_summary(project["asset_library"][entry["id"]])
+
+
+@router.get("/spells")
+async def kept_spells(request: Request) -> dict[str, Any]:
+    """The spells that were kept for any world."""
+    return {"spells": await asyncio.to_thread(request.app.state.store.kept_spells)}
+
+
+@router.post("/spells", status_code=201)
+async def keep_spell(body: Spell, request: Request) -> dict[str, Any]:
+    kept = await asyncio.to_thread(request.app.state.store.keep_spell, to_keep(body), MOST_KEPT)
+    if kept is None:
+        raise HTTPException(status_code=409, detail=f"You have {MOST_KEPT} spells of your own. Remove one first.")
+    return kept
+
+
+@router.delete("/spells/{kept}", status_code=204)
+async def drop_spell(kept: str, request: Request) -> None:
+    if not await asyncio.to_thread(request.app.state.store.drop_spell, kept):
+        raise HTTPException(status_code=404, detail="This spell is gone already.")
+
+
+@router.post("/sounds", status_code=201)
+async def keep_sound(request: Request) -> dict[str, str]:
+    """A sound file from this PC, for any world that names it afterwards."""
+    raw = bytearray()
+    async for chunk in request.stream():
+        raw += chunk
+        if len(raw) > own_sounds.MAX_BYTES:
+            raise HTTPException(status_code=413, detail=own_sounds.TOO_LARGE)
+    try:
+        return {"file": await asyncio.to_thread(own_sounds.keep, _settings(request).sounds_dir, bytes(raw))}
+    except ValueError as exc:
+        raise HTTPException(status_code=415, detail=str(exc)) from exc
+
+
+@router.get("/sounds/{name}")
+async def own_sound(name: str, request: Request) -> FileResponse:
+    """A sound that somebody brought. Its name says what is in it, so it never changes."""
+    path = own_sounds.path_of(_settings(request).sounds_dir, name)
+    if path is None or not await asyncio.to_thread(path.is_file):
+        raise HTTPException(status_code=404, detail="This sound is gone.")
+    return FileResponse(path, media_type=own_sounds.MEDIA[path.suffix[1:]],
+                        headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
 
 async def _model_file(request: Request) -> bytes:
@@ -653,8 +729,11 @@ async def bring_back_model(
     exact: Annotated[bool, Query()] = False,
     message: Annotated[str | None, Query(min_length=1, max_length=1200)] = None,
     reply: Annotated[str | None, Query(min_length=1, max_length=400)] = None,
+    version: Annotated[str | None, Query(min_length=1, max_length=80)] = None,
+    program: Annotated[str, Query(max_length=60)] = "",
 ) -> dict[str, Any]:
     """A changed version of an object's model, in its place. With `every`, all copies of a brought model change.
+    `version` names it, and then the model that stood there stays among the object's versions.
     `exact` is for a file that the studio saved itself, at the object's real size. A chat message that asked for
     the change comes with its answer, and both are kept with the rest of the chat."""
     raw = await _model_file(request)
@@ -669,7 +748,8 @@ async def bring_back_model(
         entry, place = await asyncio.to_thread(own_models.changed, _settings(request).models_dir, raw, thing, exact)
         await asyncio.to_thread(request.app.state.store.save_asset, project_id, entry)
         batch = SceneEditBatch.model_validate({"commands": [
-            {"type": "replace_model", "object_ids": ids, "asset_id": entry["id"], **place}]})
+            {"type": "replace_model", "object_ids": ids, "asset_id": entry["id"], **place,
+             "version": {"name": version, "program": program} if version else None}]})
         said = (message, reply) if message and reply else None
         return await request.app.state.generation.apply_edits(project_id, batch, said)
     except ValueError as exc:
@@ -694,6 +774,94 @@ async def read_picture(body: PictureRequest, request: Request) -> dict[str, Any]
         return await request.app.state.generation.read_picture(body.picture, grid)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/further", status_code=201)
+async def send_further(body: handover.NewHandover, request: Request) -> dict[str, Any]:
+    """Makes a folder on this PC for something that goes to another program."""
+    root = _settings(request).further_dir
+    try:
+        made = await asyncio.to_thread(handover.start, root, body)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return await asyncio.to_thread(handover.look, root, made.id)
+
+
+@router.put("/further/{place}/{name}", status_code=204)
+async def put_further(place: str, name: str, request: Request) -> None:
+    """One of the files that were announced."""
+    raw = bytearray()
+    async for chunk in request.stream():
+        raw += chunk
+        if len(raw) > MOST_SENT:
+            raise HTTPException(status_code=413, detail="This is too long to go out. Choose a shorter part of it.")
+    try:
+        await asyncio.to_thread(handover.put, _settings(request).further_dir, place, name, bytes(raw))
+    except handover.Gone as exc:
+        raise HTTPException(status_code=404, detail=NO_FOLDER) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/projects/{project_id}/further")
+async def sent_further(project_id: str, request: Request) -> dict[str, Any]:
+    """What went out from a world, with what changed in each folder since."""
+    return {"sent": await asyncio.to_thread(handover.of_project, _settings(request).further_dir, project_id)}
+
+
+@router.get("/further/{place}")
+async def look_further(place: str, request: Request) -> dict[str, Any]:
+    try:
+        return await asyncio.to_thread(handover.look, _settings(request).further_dir, place)
+    except handover.Gone as exc:
+        raise HTTPException(status_code=404, detail=NO_FOLDER) from exc
+
+
+@router.get("/further/{place}/{name}")
+async def fetch_further(place: str, name: str, request: Request) -> Response:
+    """A file that came back."""
+    try:
+        raw = await asyncio.to_thread(handover.content, _settings(request).further_dir, place, name)
+    except handover.Gone as exc:
+        raise HTTPException(status_code=404, detail=NO_FOLDER) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from exc
+    return Response(raw, media_type="application/octet-stream",
+                    headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+
+@router.post("/further/{place}/show")
+async def show_further(place: str, request: Request) -> dict[str, bool]:
+    """Opens the folder in the file window of this PC."""
+    try:
+        return {"shown": await asyncio.to_thread(handover.show, _settings(request).further_dir, place)}
+    except handover.Gone as exc:
+        raise HTTPException(status_code=404, detail=NO_FOLDER) from exc
+
+
+@router.get("/programs")
+async def programs_here() -> dict[str, list[str]]:
+    """Which of the suggested programs are on this PC."""
+    return {"installed": await asyncio.to_thread(programs.installed)}
+
+
+@router.post("/further/{place}/start/{program}")
+async def start_program(place: str, program: str, request: Request) -> dict[str, bool]:
+    """Opens what went out in a program of the studio's own list."""
+    try:
+        root = _settings(request).further_dir
+        return {"started": await asyncio.to_thread(handover.start_in, root, place, program)}
+    except handover.Gone as exc:
+        raise HTTPException(status_code=404, detail=NO_FOLDER) from exc
+
+
+@router.delete("/further/{place}", status_code=204)
+async def end_further(place: str, request: Request) -> None:
+    """Throws the folder away once its files are back, or when nobody wants them."""
+    try:
+        await asyncio.to_thread(handover.end, _settings(request).further_dir, place)
+    except handover.Gone as exc:
+        raise HTTPException(status_code=404, detail=NO_FOLDER) from exc
 
 
 @router.post("/projects/{project_id}/blueprint")
@@ -829,6 +997,7 @@ async def interpret_chat_edit(
             selected_object_id=body.selected_object_id,
             looking_at=body.looking_at,
             play_from=body.play_from,
+            looking_from=body.looking_from,
         )
     except ProjectNotFound as exc:
         raise HTTPException(status_code=404, detail="Project not found.") from exc
@@ -836,6 +1005,59 @@ async def interpret_chat_edit(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except GenerationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+class MoreDesigns(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    like: str | None = Field(default=None, max_length=40)
+    answer: str | None = Field(default=None, max_length=40)
+
+
+class PickDesign(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    design: str = Field(max_length=40)
+    looking_at: tuple[Coordinate, Coordinate] | None = None
+    # Where somebody clicked for it to stand, as x and z, and the way it faces in radians.
+    at: tuple[Coordinate, Coordinate] | None = None
+    turn: float = Field(default=0.0, ge=-7, le=7, allow_inf_nan=False)
+    # Where Play begins and the way the player looks there. Only a spell asks for it: its enemy stands ahead of that.
+    play_from: tuple[Coordinate, Coordinate, Coordinate] | None = None
+
+
+@router.post("/projects/{project_id}/designs/{turn_id}/more")
+async def more_designs(project_id: str, turn_id: str, body: MoreDesigns, request: Request) -> dict[str, Any]:
+    """Another round of designs: like one of them, as the answer says, or just others."""
+    try:
+        return await request.app.state.generation.more_designs(project_id, turn_id, body.like, body.answer)
+    except ProjectNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except NoDesign as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/projects/{project_id}/designs/{turn_id}/pick")
+async def pick_design(project_id: str, turn_id: str, body: PickDesign, request: Request) -> dict[str, Any]:
+    """Puts one design in the world. The others stay with the message they were made for."""
+    try:
+        return await request.app.state.generation.pick_design(
+            project_id, turn_id, body.design, body.looking_at, body.at, body.turn, body.play_from)
+    except ProjectNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (NoDesign, SceneEditError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/projects/{project_id}/designs/{turn_id}/keep", status_code=204)
+async def keep_design(project_id: str, turn_id: str, body: PickDesign, request: Request) -> None:
+    """Puts one design into Created, for any world, without placing it."""
+    try:
+        await request.app.state.generation.keep_design(project_id, turn_id, body.design)
+    except ProjectNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except NoDesign as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.post("/projects/{project_id}/chat/stream")
@@ -866,7 +1088,8 @@ async def stream_chat_edit(project_id: str, body: ChatEditRequest, request: Requ
             else:
                 result = await service.chat_edit(
                     project_id, body.message, selected_object_id=body.selected_object_id,
-                    looking_at=body.looking_at, play_from=body.play_from, emit=emit
+                    looking_at=body.looking_at, play_from=body.play_from, looking_from=body.looking_from,
+                    emit=emit,
                 )
             await emit({"event": "result", **result})
         except (GenerationError, SceneEditError) as exc:

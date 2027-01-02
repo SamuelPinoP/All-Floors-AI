@@ -19,6 +19,8 @@ from app.engines.noise import clamp, smoothstep
 
 # How far the water stays below the lower bank, and how high a bank is raised where there's none.
 BANK_M = 0.9
+# A river that rises on land grows to its width over this much of its way.
+SPRING_M = 150.0
 # A bank rises this steeply from the water, in metres per metre.
 BANK_SLOPE = 0.55
 
@@ -155,11 +157,28 @@ def lay_river(
     ]
     for k in range(1, len(widths)):
         widths[k] = max(widths[k], widths[k - 1])
+    grown = _grown(line, n, size_m, wet.keys() | set(flooded))
+    widths = [round(max(2.2 * cell, width * share), 1) for width, share in zip(widths, grown, strict=True)]
     levels = _water_levels(heights, n, size_m, course, widths, wet)
     dig(heights, n, size_m, line, levels, widths, wet, flooded)
     points = [[round(x, 2), round(level, 2), round(z, 2)] for (x, z), level in zip(line, levels, strict=True)]
     # The water reaches into the banks, so the ground draws its edge.
-    return points, [round(width + cell * 0.9, 1) for width in widths]
+    return points, [
+        round(width + cell * 0.9 if share >= 1 else max(2.6, (width + cell * 0.9) * share), 1)
+        for width, share in zip(widths, grown, strict=True)]
+
+
+def _grown(line: list[tuple[float, float]], n: int, size_m: float, water: Collection[int]) -> list[float]:
+    """How much of its width a river has at each point. One that rises on land starts as a brook."""
+    (x, z), half, cell = line[0], size_m / 2, size_m / (n - 1)
+    index = int(clamp(round((z + half) / cell), 0, n - 1)) * n + int(clamp(round((x + half) / cell), 0, n - 1))
+    if max(abs(x), abs(z)) > half - 3 * cell or index in water:
+        return [1.0] * len(line)
+    walked = [0.0]
+    for a, b in pairwise(line):
+        walked.append(walked[-1] + math.dist(a, b))
+    reach = min(SPRING_M, walked[-1] * 0.4)
+    return [0.16 + 0.84 * smoothstep(0.0, reach, way) for way in walked]
 
 
 def dig(

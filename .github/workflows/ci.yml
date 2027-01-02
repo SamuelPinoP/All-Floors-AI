@@ -21,7 +21,9 @@ permissions:
 
 # GitHub's own download of the repository sometimes stands still until the job
 # runs out of time (twice on #300). This makes git give up after 20 seconds
-# without data, and the checkout step then tries again by itself.
+# without data, and the checkout step then tries again by itself. Git doesn't
+# always notice (#348 stood still for ten minutes), so in every workflow a first
+# checkout that takes two minutes is stopped and started once more.
 env:
   GIT_HTTP_LOW_SPEED_LIMIT: 1000
   GIT_HTTP_LOW_SPEED_TIME: 20
@@ -51,6 +53,15 @@ jobs:
       # the old files: with every branch's models and pictures they are 250 MB, and
       # fetching them ran out of time (#369).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 3
         with:
           fetch-depth: 0
           filter: blob:none
@@ -99,6 +110,15 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          sparse-checkout: ${{ env.WITHOUT_PICTURES }}
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 3
         with:
           sparse-checkout: ${{ env.WITHOUT_PICTURES }}
           sparse-checkout-cone-mode: false
@@ -150,6 +170,15 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          sparse-checkout: ${{ env.WITHOUT_PICTURES }}
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 3
         with:
           sparse-checkout: ${{ env.WITHOUT_PICTURES }}
           sparse-checkout-cone-mode: false
@@ -180,6 +209,15 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          sparse-checkout: ${{ env.WITHOUT_PICTURES }}
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 3
         with:
           sparse-checkout: ${{ env.WITHOUT_PICTURES }}
           sparse-checkout-cone-mode: false
@@ -234,6 +272,15 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          sparse-checkout: ${{ env.WITHOUT_PICTURES }}
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 3
         with:
           sparse-checkout: ${{ env.WITHOUT_PICTURES }}
           sparse-checkout-cone-mode: false

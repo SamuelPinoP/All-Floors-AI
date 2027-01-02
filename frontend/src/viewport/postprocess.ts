@@ -18,6 +18,15 @@ const DEPTH = `
     return p.xyz / p.w;
   }`;
 
+/**
+ * One spot of the picture that isn't a number, from a leaf seen exactly from its side for example, spreads through the glow
+ * until the whole screen is black, and one that is far too bright until it is white. Neither gets past this.
+ */
+const WHOLE = `
+  vec3 whole(vec3 light) {
+    return vec3(light.r >= 0.0 ? min(light.r, 500.0) : 0.0, light.g >= 0.0 ? min(light.g, 500.0) : 0.0, light.b >= 0.0 ? min(light.b, 500.0) : 0.0);
+  }`;
+
 /** Soft darkening in corners and where things touch, worked out from the depth of the picture alone. */
 class ContactShadePass extends Pass {
   private target: THREE.WebGLRenderTarget;
@@ -60,10 +69,11 @@ class ContactShadePass extends Pass {
     });
     this.blend = new THREE.ShaderMaterial({
       uniforms: { ...uniforms(), picture: { value: null }, shadeMap: { value: null } }, vertexShader: VERTEX,
-      fragmentShader: `${DEPTH}
+      fragmentShader: `${DEPTH}${WHOLE}
         uniform sampler2D picture, shadeMap;
         void main() {
           vec4 colour = texture2D(picture, at);
+          colour.rgb = whole(colour.rgb);
           float here = viewAt(at).z, sum = 0.0, total = 0.0;
           for (int y = -2; y <= 1; y++) for (int x = -2; x <= 1; x++) {
             vec2 spot = at + (vec2(x, y) + 0.5) * pixel * 2.0;
@@ -72,6 +82,7 @@ class ContactShadePass extends Pass {
             total += weight;
           }
           float shade = sum / total;
+          if (!(shade >= 0.0)) shade = 1.0;
           // Bright, sunlit places keep more of their light than places already in shadow.
           float light = dot(colour.rgb, vec3(0.2126, 0.7152, 0.0722));
           gl_FragColor = vec4(colour.rgb * mix(shade, 1.0, smoothstep(0.35, 2.4, light) * 0.55), colour.a);
@@ -172,6 +183,13 @@ class LensPass extends Pass {
   }
 }
 
+/**
+ * The size of the drawn picture. A window of 757 at 1.25 has 946 rows, and not 946.25: every step counts pixels, and one
+ * that counts a part of a row too many reads one row twice, about in the middle, and draws a dark line there (#552).
+ */
+export const wholePixels = (width: number, height: number, pixelRatio: number): [number, number] =>
+  [Math.max(1, Math.floor(width * pixelRatio)), Math.max(1, Math.floor(height * pixelRatio))];
+
 /** The finishing steps after the scene is drawn: contact shading, light and mist in the air, glow around bright things, and film-like colour. */
 export class Finish {
   private composer: EffectComposer;
@@ -187,13 +205,29 @@ export class Finish {
     this.composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(size.x, size.y, {
       type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(size.x, size.y),
     }));
+    this.composer.setPixelRatio(1); // Its sizes are counted in pixels already.
     this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.16, 0.55, 1.05);
+    // The steps in between can go wrong as well.
+    const bright = this.bloom.materialHighPassFilter;
+    bright.fragmentShader = WHOLE + bright.fragmentShader.replace("vec4 texel = texture2D( tDiffuse, vUv );", "vec4 texel = texture2D( tDiffuse, vUv );\n texel.rgb = whole( texel.rgb );");
     const shade = this.shade = new ContactShadePass(camera, samples);
     if (air) air.depth = () => shade.depth;
     this.lens = new LensPass(camera);
     this.lens.depth = () => shade.depth;
     this.passes = [new RenderPass(scene, camera), shade, ...air ? [air] : [], this.lens, this.bloom, new OutputPass()];
     for (const pass of this.passes) this.composer.addPass(pass);
+  }
+
+  /** What the world is drawn into before all of this. */
+  get target(): THREE.WebGLRenderTarget { return this.composer.readBuffer; }
+
+  /** Has every step built before the first picture needs it. */
+  prepare(build: (scene: THREE.Object3D, target: THREE.WebGLRenderTarget) => void) {
+    const sheet = new THREE.PlaneGeometry(2, 2);
+    for (const pass of this.passes) for (const part of Object.values(pass).flat()) {
+      if ((part as THREE.Material | null)?.isMaterial && !(part as THREE.RawShaderMaterial).isRawShaderMaterial) build(new THREE.Mesh(sheet, part as THREE.Material), this.composer.writeBuffer);
+    }
+    sheet.dispose();
   }
 
   /** Draws effects over the world, before light and mist in the air. Null takes them out again; they aren't freed. */
@@ -206,8 +240,7 @@ export class Finish {
   }
 
   setSize(width: number, height: number, pixelRatio: number) {
-    this.composer.setPixelRatio(pixelRatio);
-    this.composer.setSize(width, height);
+    this.composer.setSize(...wholePixels(width, height, pixelRatio));
   }
 
   /** Rooms have the shade of their corners in their own light, so little is added to it there. */

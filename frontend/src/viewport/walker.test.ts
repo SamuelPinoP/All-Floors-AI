@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Preview, SceneObject } from "../types";
+import { shapeGround } from "./ground/shape";
 import { groundHeight } from "./playWorld";
 import { advance, JOG, SPRINT, standing, type Walker } from "./walker";
 
@@ -29,6 +30,22 @@ describe("walking", () => {
   it("covers the same ground at any frame rate", () => {
     const flat = world(() => 0), slow = run(standing(-20, 0), 2, SPRINT, 0, flat, 20), fast = run(standing(-20, 0), 2, SPRINT, 0, flat, 144);
     expect(Math.abs(slow.x - fast.x)).toBeLessThan(0.35);
+  });
+
+  it("goes on where the land does, past the edge of the world, to all four sides", () => {
+    for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const flat = world(() => 0);
+      expect(Math.hypot(run(standing(0, 0), 8, x * SPRINT, z * SPRINT, flat).x, 0)).toBeLessThan(40);
+      shapeGround(flat).beyond = { height: (px, pz) => Math.max(0, Math.max(Math.abs(px), Math.abs(pz)) - 40) * 0.3, reach: 60 };
+      const out = run(standing(0, 0), 8, x * SPRINT, z * SPRINT, flat), away = Math.abs(out.x * x + out.z * z);
+      expect(away).toBeGreaterThan(55);
+      expect(out.floor).toBeCloseTo((away - 40) * 0.3, 1);
+      const end = run(out, 12, x * SPRINT, z * SPRINT, flat);
+      expect(Math.abs(end.x * x + end.z * z)).toBeLessThanOrEqual(100);
+      // A hill too steep to climb stops them as it does inside.
+      shapeGround(flat).beyond = { height: (px) => Math.max(0, Math.abs(px) - 45) * 3, reach: 60 };
+      if (x) expect(Math.abs(run(standing(0, 0), 10, x * SPRINT, 0, flat).x)).toBeLessThan(46);
+    }
   });
 
   it("slides along a wall", () => {

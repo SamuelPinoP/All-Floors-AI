@@ -1,18 +1,21 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from typing import Any
 
 import pytest
 
 from app import sample
-from app.llm.client import ModelStatus
+from app.llm.client import ModelOutOfRoom, ModelStatus
 from app.llm.edit_prompts import normalize_chat_proposal
+from app.services import quick_chat
+from app.services.replies import TOO_MUCH
 from neon_harbor import NEON_HARBOR
 
 
 class FakeEditModel:
-    def __init__(self, replies: list[str | Exception]):
+    def __init__(self, replies: list[str | tuple[str, str] | Exception]):
         self.replies = list(replies)
         self.messages: list[list[dict[str, str]]] = []
         self.schemas: list[dict[str, Any] | None] = []
@@ -41,10 +44,11 @@ class FakeEditModel:
         reply = self.replies.pop(0)
         if isinstance(reply, Exception):
             raise reply
+        text, reason = reply if isinstance(reply, tuple) else (reply, "stop")
         return {
-            "text": reply,
+            "text": text,
             "model": "Qwen3-VL fake",
-            "finish_reason": "stop",
+            "finish_reason": reason,
             "prompt_tokens": 320,
             "completion_tokens": 41,
             "duration_ms": 850,
@@ -52,7 +56,7 @@ class FakeEditModel:
         }
 
 
-def _prepare_model(client, tmp_path, replies: list[str | Exception]) -> FakeEditModel:
+def _prepare_model(client, tmp_path, replies: list[str | tuple[str, str] | Exception]) -> FakeEditModel:
     settings = client.app.state.settings
     settings.llama_server.parent.mkdir(parents=True, exist_ok=True)
     settings.llama_server.write_bytes(b"fake llama server")
@@ -184,7 +188,8 @@ def test_chat_edit_uses_schema_and_reports_model_usage(client, tmp_path):
     assert "Add a modern building 10 feet tall" in manager.messages[0][1]["content"]
 
 
-def test_empty_model_proposal_gets_one_repair_for_an_explicit_edit(client, tmp_path):
+def test_empty_model_proposal_gets_one_repair_for_an_explicit_edit(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(quick_chat, "read", lambda *_: None)  # The rules read this one first. Here the model does.
     project = _sample(client)
     manager = _prepare_model(client, tmp_path, [
         '{"commands":[]}',
@@ -295,7 +300,41 @@ def test_invalid_model_commands_and_unrecognized_fallback_do_not_change_scene(cl
     assert len(manager.messages) == 2
 
 
-def test_deterministic_fallback_resolves_selected_object_with_punctuation(client, tmp_path):
+CUT = ('{"commands":[{"type":"update_object","object_id":', "length")
+
+
+def test_an_answer_that_was_cut_short_is_asked_for_in_fewer_commands(client, tmp_path):
+    project = _sample(client)
+    good = json.dumps({"commands": [{"type": "set_lighting", "time_of_day": "dawn"}]})
+    manager = _prepare_model(client, tmp_path, [CUT, good])
+    result = client.post(f"/api/projects/{project['id']}/chat/edits",
+                         json={"message": "I'd like the very first light of the day"}).json()
+    assert result["engine"]["kind"] == "llm" and result["changes"]
+    assert "cut off. Use fewer commands" in manager.messages[1][1]["content"]
+
+
+@pytest.mark.parametrize("replies", [[CUT, CUT], [ModelOutOfRoom("The request is longer than the memory.")]])
+def test_what_does_not_fit_is_said_and_changes_nothing(client, tmp_path, replies):
+    project = _sample(client)
+    _prepare_model(client, tmp_path, replies)
+    result = client.post(f"/api/projects/{project['id']}/chat/edits",
+                         json={"message": "Give every single thing here a hue that suits its age"}).json()
+    assert not result["changes"]
+    assert result["reply"] == TOO_MUCH
+    assert result["project"]["preview"]["objects"] == project["preview"]["objects"]
+
+
+def test_a_request_without_room_for_an_answer_is_not_sent(client, tmp_path):
+    project = _sample(client)
+    client.app.state.generation.settings = replace(client.app.state.settings, llama_ctx=3000)
+    manager = _prepare_model(client, tmp_path, [])
+    result = client.post(f"/api/projects/{project['id']}/chat/edits",
+                         json={"message": "Give every single thing here a hue that suits its age"}).json()
+    assert result["reply"] == TOO_MUCH and not manager.messages
+
+
+def test_deterministic_fallback_resolves_selected_object_with_punctuation(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(quick_chat, "read", lambda *_: None)  # The rules read these first. Here the model fails first.
     project = _sample(client)
     building = next(
         obj for obj in project["preview"]["objects"] if obj["kind"] == "building"
@@ -335,7 +374,8 @@ def test_deterministic_fallback_resolves_selected_object_with_punctuation(client
     assert len(manager.messages) == 4
 
 
-def test_ten_demo_messages_apply_schema_validated_model_commands(client, tmp_path):
+def test_ten_demo_messages_apply_schema_validated_model_commands(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(quick_chat, "read", lambda *_: None)  # The rules read most of these first. Here the model does.
     project = _sample(client)
     objects = project["preview"]["objects"]
     building = next(obj for obj in objects if obj["kind"] == "building")

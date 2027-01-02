@@ -91,7 +91,8 @@ def test_every_world_can_use_the_starters(client):
     """The Add panel draws its pictures from these recipes, so what lands has to be the same thing."""
     offered = client.get("/api/starters").json()["starters"]
     assert len({item["id"] for item in offered}) == len(offered) > 20
-    assert {"Homes", "City", "Trees and plants", "For games", "Cars", "Street"} == {item["group"] for item in offered}
+    groups = {"Homes", "Walls", "Bridges", "City", "Trees and plants", "For games", "Creatures", "Cars", "Street"}
+    assert groups == {item["group"] for item in offered}
     project = client.get("/api/projects").json()["projects"][0]
     for item in offered:
         placed = client.post(f"/api/projects/{project['id']}/edits", json={"commands": [
@@ -99,6 +100,10 @@ def test_every_world_can_use_the_starters(client):
         assert placed.status_code == 200, placed.text
         new = placed.json()["changes"][0]["object_id"]
         obj = next(obj for obj in placed.json()["project"]["preview"]["objects"] if obj["id"] == new)
+        if item["group"] == "Bridges":  # Its ends follow the ground, so its size may differ.
+            assert obj["label"] == item["label"] and obj["asset"]["archetype"] == "bridge"
+            assert obj["asset"]["params"]["material"] == item["recipe"]["params"]["material"]
+            continue
         assert (obj["asset"], obj["size"], obj["label"]) == (item["recipe"], item["size"], item["label"])
 
 

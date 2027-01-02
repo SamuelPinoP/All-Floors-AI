@@ -6,6 +6,8 @@ import { EditHistoryControls } from "./EditHistory";
 import { Download, Gear, Play, Search, Tower } from "./Icons";
 import { KEYS } from "../lib/shortcuts";
 import { SavedState, type Saving } from "./SavedState";
+import { studioWindow, useTitleBar, type UpdateNews } from "../lib/studioWindow";
+import type { SettingsTab } from "./SettingsDialog";
 import { UpdateButton } from "./UpdateButton";
 import { RenameDialog } from "./home/RenameDialog";
 import "./TopBar.css";
@@ -13,6 +15,8 @@ import "./TopBar.css";
 interface Props {
   system: SystemInfo | null;
   project: Project | null;
+  /** What the Windows app knows about a newer version, and what a browser found. */
+  news: UpdateNews | null;
   newRelease: string | null;
   busy: boolean;
   onPlay: () => void;
@@ -21,7 +25,7 @@ interface Props {
   onRestore: (cursor: number) => void;
   onDetails: (tab: DetailsTab) => void;
   onExport: () => void;
-  onSettings: () => void;
+  onSettings: (tab: SettingsTab) => void;
   onFind: () => void;
   saving: Saving;
   onSaveAgain: () => void;
@@ -37,12 +41,14 @@ function localAi(system: SystemInfo | null): { tone: string; label: string } | n
   return { tone: "", label: "Local AI off" };
 }
 
-export function TopBar({ system, project, newRelease, busy, onPlay, onHome, onRename, onRestore, onDetails, onExport, onSettings, onFind, saving, onSaveAgain }: Props) {
+export function TopBar({ system, project, news, newRelease, busy, onPlay, onHome, onRename, onRestore, onDetails, onExport, onSettings, onFind, saving, onSaveAgain }: Props) {
   const ai = localAi(system);
   const engine = project?.preview ? project.engine : null;
   const [renaming, setRenaming] = useState(false);
+  const bar = useTitleBar();
   return (
-    <header className="topbar">
+    <header className="topbar" ref={bar}>
+      <div className="topbar__row">
       <div className="topbar__side">
         {project ? <>
           <IconButton label="Home" large disabled={busy} className="topbar__home" onClick={onHome}><Tower /></IconButton>
@@ -66,7 +72,7 @@ export function TopBar({ system, project, newRelease, busy, onPlay, onHome, onRe
         </Button>
       ) : <span />}
       <div className="topbar__side topbar__side--end">
-        {newRelease && <UpdateButton release={newRelease} />}
+        <UpdateButton news={news} release={newRelease} onAbout={() => onSettings("about")} />
         {ai && project && (
           <Button kind="quiet" className="topbar__ai" onClick={() => onDetails("ai")}>
             <span className={`topbar__dot ${ai.tone && `topbar__dot--${ai.tone}`}`} />{ai.label}
@@ -76,10 +82,17 @@ export function TopBar({ system, project, newRelease, busy, onPlay, onHome, onRe
         {project && <Button kind="quiet" aria-label="Export" disabled={!project.preview || busy} onClick={onExport}>
           <Download size={16} /><span className="topbar__wide">Export</span>
         </Button>}
-        <IconButton label="Settings" keys="Ctrl ," large tip="left" onClick={onSettings}><Gear size={18} /></IconButton>
+        <IconButton label="Settings" keys="Ctrl ," large tip="left" onClick={() => onSettings("view")}><Gear size={18} /></IconButton>
+      </div>
       </div>
       {renaming && project && <RenameDialog name={project.name} onClose={() => setRenaming(false)}
         onRename={(name) => onRename(project.id, name)} />}
     </header>
   );
+}
+
+/** The Windows app's title bar where the page has no top bar: in Play, and while the studio opens. */
+export function SlimBar() {
+  const bar = useTitleBar();
+  return studioWindow && <header className="topbar topbar--slim" ref={bar} />;
 }

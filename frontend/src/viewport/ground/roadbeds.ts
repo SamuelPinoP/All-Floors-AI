@@ -2,6 +2,7 @@ import type { Preview } from "../../types";
 import { crossings, pathOf, type Lane } from "../streets/roads";
 import { waterLevelAt } from "../water";
 import { gridHeight, type GroundShape } from "./shape";
+import { flowing } from "./waterbeds";
 
 /** The ground ends this far under a road, so it never comes through. */
 const UNDER = 0.12;
@@ -18,11 +19,11 @@ const MEET = 9;
 const ease = (value: number, from: number, to: number) => { const t = Math.min(1, Math.max(0, (value - from) / (to - from))); return t * t * (3 - 2 * t); };
 
 /** Metres from every point of the ground to the nearest river's water, as far as it matters, or null without a river. */
-function wetness({ rivers, hidden_water_ids: hidden }: Preview, side: number, cell: number): Float32Array | null {
-  const half = (side - 1) * cell / 2, flowing = (rivers ?? []).filter(({ id }) => !hidden?.includes(id));
-  if (!flowing.length) return null;
+function wetness(preview: Preview, side: number, cell: number): Float32Array | null {
+  const half = (side - 1) * cell / 2, rivers = flowing(preview);
+  if (!rivers.length) return null;
   const away = new Float32Array(side * side).fill(9);
-  for (const { points, width_m, widths_m } of flowing) for (let i = 1; i < points.length; i++) {
+  for (const { points, width_m, widths_m } of rivers) for (let i = 1; i < points.length; i++) {
     const [ax, , az] = points[i - 1], [bx, , bz] = points[i], wide = (widths_m?.[i] ?? width_m) / 2, reach = wide + 5, dx = bx - ax, dz = bz - az, length = dx * dx + dz * dz || 1;
     const cells = (from: number, to: number) => [Math.max(0, Math.ceil((Math.min(from, to) - reach + half) / cell)), Math.min(side - 1, Math.floor((Math.max(from, to) + reach + half) / cell))];
     const [x0, x1] = cells(ax, bx), [z0, z1] = cells(az, bz);

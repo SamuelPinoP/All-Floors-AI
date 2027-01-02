@@ -1,7 +1,8 @@
 import type { SceneObject } from "../types";
+import type { Ally } from "./allies";
 import type { Foe } from "./foes";
 import { RUNNERS } from "./runners";
-import type { Action, Parts } from "./parts";
+import type { Action, Lasting, Noise, Parts } from "./parts";
 import { uprightBox, type Pose } from "./tumble";
 
 /** The player, as the world sees them: where their feet are and what they stand on. */
@@ -14,8 +15,13 @@ export interface PlayerState {
   wish?: { x: number; z: number };
 }
 
+/** Somebody who may stand in the way of a door: where their feet are. */
+export interface Body { x: number; y: number; z: number }
+
 /** What a world asks of whatever shows it. */
 export interface Host {
+  /** Everybody who walks about beside the player, the enemies and the allies. */
+  people?(): Iterable<Body>;
   /** Words from an object, or from the world. */
   say(text: string, from: SceneObject | null): void;
   /** The count of things picked up changed. */
@@ -23,7 +29,9 @@ export interface Host {
   /** The game is won. */
   win(text: string | null): void;
   /** Put the player somewhere, or back at the start. */
-  sendPlayer(to: [number, number, number] | null): void;
+  sendPlayer(to: NonNullable<Action["to"]> | null): void;
+  /** Something is heard once, from where an object is. */
+  sound?(name: Noise | "lift_stop", from: SceneObject): void;
   /** Something is set up wrong. It's off; everything else goes on. */
   trouble(text: string): void;
 }
@@ -53,11 +61,17 @@ export class Live {
   shown = true;
   /** How bright its lamp is, or null when it has none. */
   lit: number | null = null;
+  /** The sound that goes on where it is, and how loud. Null while it's silent. */
+  sounding: { name: Lasting; volume: number; reach: number } | null = null;
+  /** Its motor runs, because it slides somewhere now. */
+  driven = false;
   readonly running = new Map<string, Running>();
   /** Where it fell to, for something with weight. Null while it stands as it was placed. */
   fallen: Pose | null = null;
   /** How it is doing, for an enemy. */
   foe: Foe | null = null;
+  /** The same for somebody at the player's side. */
+  ally: Ally | null = null;
   /** Goes up when it moves, appears or goes. */
   changes = 0;
   /** How much it set off in this frame. */
@@ -75,6 +89,13 @@ export class Live {
     this.changes++;
   }
 
+  /** It goes about by itself, and leans, hops or falls over as it likes. Others still meet it where it stands. */
+  carry(at: readonly number[], turn: number, pose: Pose) {
+    this.place(at, turn);
+    this.fallen = pose;
+    this.changes++;
+  }
+
   /** It fell, rolled or was pushed. `object` becomes the upright box around it. */
   tumble(pose: Pose) {
     this.fallen = pose;
@@ -85,6 +106,9 @@ export class Live {
     this.changes++;
   }
 }
+
+/** Something that goes on sounding, and where it is. */
+export interface Sounding { id: string; object: SceneObject; name: Lasting; volume: number; reach: number }
 
 export interface GameState {
   taken: number;
@@ -129,7 +153,7 @@ export class GameWorld {
   constructor(objects: SceneObject[], private host: Host) {
     this.everything = objects;
     const moving = changing(objects);
-    for (const object of objects) if (moving.has(object.id) || object.parts?.rules?.length) this.live.set(object.id, new Live(object));
+    for (const object of objects) if (moving.has(object.id) || object.parts?.rules?.length || object.parts?.sound || object.parts?.ally) this.live.set(object.id, new Live(object));
     for (const me of this.live.values()) {
       for (const name of Object.keys(RUNNERS) as (keyof Parts)[]) {
         const part = me.home.parts?.[name];
@@ -174,6 +198,26 @@ export class GameWorld {
     return { x: x + cos * dx + sin * dz - player.x, z: z - sin * dx + cos * dz - player.z };
   }
 
+  /** Everybody whom a door must not go through. */
+  bodies(): Body[] {
+    const fighters = [...this.live.values()].flatMap(({ foe, ally, shown }) => shown && (foe ?? ally) && (foe ?? ally)!.health > 0 ? [(foe ?? ally)!] : []);
+    return [this.player, ...fighters, ...this.host.people?.() ?? []];
+  }
+
+  /** Something is heard once, from where an object is now. */
+  noise(name: Noise | "lift_stop", { object, shown }: Live) { if (shown) this.host.sound?.(name, object); }
+
+  /** Everything that goes on sounding now: things with a sound of their own, and motors that run. */
+  sounding(): Sounding[] {
+    const heard: Sounding[] = [];
+    for (const { home: { id }, object, shown, sounding, driven } of this.live.values()) {
+      if (!shown) continue;
+      if (sounding) heard.push({ id, object, ...sounding });
+      if (driven) heard.push({ id: `${id} motor`, object, name: "machine", volume: 0.55, reach: 16 });
+    }
+    return heard;
+  }
+
   /** The nearest thing that the use key would work on, or null. */
   usable(): Live | null {
     let nearest: Live | null = null, distance = Infinity;
@@ -208,6 +252,11 @@ export class GameWorld {
     if (act === "say") return this.host.say(text ?? "", from.home);
     if (act === "signal") { this.signals.push({ name: text ?? "", from }); return; }
     if (act === "send_player") return this.host.sendPlayer(action.to ?? null);
+    if (act === "play" && action.sound) {
+      const at = action.object ? this.everything.find((object) => object.id === action.object) : from.object;
+      if (!at) return this.complain(from, "it asks for something that is no longer in this world");
+      return this.host.sound?.(action.sound, this.live.get(at.id)?.object ?? at);
+    }
     if (act === "win") {
       if (!this.won) { this.won = true; this.host.win(text ?? null); }
       return;

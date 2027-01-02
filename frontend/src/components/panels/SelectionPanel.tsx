@@ -7,12 +7,20 @@ import { ColorField, FieldGroup, FileField, NumberField, Select, Slider, Switch,
 import { Tabs } from "../../ui/Panel";
 import { Copy, Cube, Download, Focus, Trash } from "../Icons";
 import { copiesOf } from "../../lib/starters";
-import { BehaviourEditor } from "../BehaviourEditor";
+import { madeOf } from "../../engine/foes";
+import { BehaviourEditor, type Trial } from "../BehaviourEditor";
+import { ModelVersions } from "../ModelVersions";
 import { MaterialEditor } from "../MaterialEditor";
 import { ROOFS, WALLS } from "../../lib/surfaces";
 import { useDraft } from "../../lib/useDraft";
 import { PLANTS } from "../../lib/plants";
 import { BuildingEditor } from "../BuildingEditor";
+import { BridgeEditor } from "../BridgeEditor";
+import { CreatureEditor } from "../CreatureEditor";
+import { isCreature } from "../../lib/creatures";
+import { WallEditor } from "../WallEditor";
+import { isBridge } from "../../viewport/pieces/bridges";
+import { isWall } from "../../viewport/pieces/walls";
 import { PersonEditor } from "../PersonEditor";
 import type { WorldBrush } from "../Viewport";
 import "./SelectionPanel.css";
@@ -29,7 +37,8 @@ function painted(object: SceneObject, color: string): SceneObject {
 }
 
 /** The selected object: where it stands, its size, colour and surface. Mount it with a key per object. */
-export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplicate, onDelete, onDownload, onTry, terrain, onBrush, naming, onNaming, ground, onEdit, onBringBack }: {
+export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplicate, onDelete, onDownload, onTry, onRegard, onSay, terrain, onBrush, naming, onNaming, ground, onEdit, onBringBack, onFurther, trial }: {
+  trial?: Trial;
   object: SceneObject;
   /** Everything in the world, for rules that are about something else. */
   objects: SceneObject[];
@@ -43,8 +52,14 @@ export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplica
   onEdit: () => void;
   /** Puts a changed file of the object's model in its place, for all its copies when asked. False when it couldn't be used. */
   onBringBack: (file: File, every: boolean) => Promise<boolean>;
+  /** Opens the way to another program for the object's model. */
+  onFurther: () => void;
   /** Shows the object with another look before it is saved. Null goes back. */
   onTry: (object: SceneObject | null) => void;
+  /** Goes to the face or in front of the whole body of somebody. */
+  onRegard: (part: "face" | "body") => void;
+  /** Says something about the selected object in the chat. */
+  onSay: (message: string) => void | Promise<void>;
   terrain: Preview["terrain"];
   onBrush: (brush: WorldBrush | null) => void;
 }) {
@@ -53,6 +68,8 @@ export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplica
   const { position = rounded(object.position), size = rounded(object.size), turn = String(degrees(object.rotation_y)) } = typed;
   const color = useDraft(object.color, (value) => onTry(value === null ? null : painted(object, value)),
     (value) => edit({ type: "update_object", object_id: object.id, color: value }));
+  const glow = useDraft(object.accent ?? "", (value) => onTry(value === null ? null : { ...object, accent: value, asset: object.asset && { ...object.asset, materials: { ...object.asset.materials, glow: value } } }),
+    (value) => edit({ type: "update_object", object_id: object.id, glow: value }));
   const [plant, setPlant] = useState<FoliageSettings>(object.foliage ?? { species: "broadleaf", seed: 1, detail: 12 });
   const panel = useRef<HTMLDivElement>(null);
   // Whether the world shows a number that isn't saved. Leaving gives it up.
@@ -163,19 +180,27 @@ export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplica
         )}
         <NumberField label="Turn" unit="°" pull={0.5} value={turn} disabled={busy} onChange={(value) => type({ turn: value })} onCommit={() => save("rotation_y")} />
       </FieldGroup>
-      {object.person && <PersonEditor object={object} person={object.person} terrain={terrain} onBrush={onBrush} busy={busy} edit={edit} onTry={onTry} />}
+      {object.person && <PersonEditor object={object} person={object.person} terrain={terrain} onBrush={onBrush} busy={busy} edit={edit} onTry={onTry} onRegard={onRegard} onSay={onSay} />}
       {object.kind === "building" && !object.asset?.custom_mesh && <BuildingEditor object={object} busy={busy} edit={edit} onTry={onTry} />}
-      {!object.person && <>{!brought && <FieldGroup title="Look">
+      {isBridge(object) && <BridgeEditor object={object} busy={busy} edit={edit} onTry={onTry} />}
+      {isWall(object) && <WallEditor object={object} busy={busy} edit={edit} onTry={onTry} onBrush={onBrush} ground={ground} />}
+      {isCreature(object) && <CreatureEditor object={object} busy={busy} edit={edit} onTry={onTry} />}
+      {!object.person && <>{!brought && !isCreature(object) && <FieldGroup title="Look">
         <ColorField label="Color" value={color.value} onChange={color.change} onCommit={() => void color.commit()} />
+        {madeOf(object) && <ColorField label="Glows" value={glow.value} onChange={glow.change} onCommit={() => void glow.commit()} />}
       </FieldGroup>}
       <FieldGroup folded={!object.parts} title="In Play">
-        <BehaviourEditor object={object} objects={objects} busy={busy} edit={edit} />
+        <BehaviourEditor object={object} objects={objects} busy={busy} edit={edit} trial={trial} />
       </FieldGroup>
-      <FieldGroup folded title="Change it in Blender" hint="Save it as GLB above, change it in Blender or any other 3D program, and bring the file back. It keeps its place, its name and what it does.">
+      <FieldGroup title="Take it further" hint="Other programs can do more with a model. It comes back as a new version, and the first one stays.">
+        <ModelVersions object={object} busy={busy} edit={edit} />
+        <Button disabled={busy} onClick={onFurther}>Take it further</Button>
+      </FieldGroup>
+      <FieldGroup folded title="Replace the model" hint="Choose a GLB file that takes this one's place. It keeps its place, its name and what it does.">
         {copies > 1 && <Switch label={`Change all ${copies} copies`} checked={every} onChange={setEvery} />}
         <FileField label="Changed GLB file" accept=".glb" fileName={bringing ? "Bringing it back…" : undefined} onFile={(file) => { if (file && !bringing) void bringBack(file); }} />
       </FieldGroup>
-      {!brought && <FieldGroup folded title="Surface">
+      {!brought && !isCreature(object) && <FieldGroup folded title="Surface">
         {object.kind === "building" && <Tabs label="Which part" value={covered} onChange={setCovered}
           tabs={[{ id: "walls", label: "Walls" }, { id: "roof", label: "Roof" }]} />}
         {covered === "roof" && object.kind === "building"

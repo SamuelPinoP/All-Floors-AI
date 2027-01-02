@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { Cast, Happening } from "../../engine/fight";
-import { TIMING, type Bolt } from "../../engine/spells";
+import { TIMING, type Bolt, type Spell } from "../../engine/spells";
 import type { Foe } from "../../engine/foes";
 import { Flames, type Ball } from "./flames";
 import type { Stage } from "./magic";
@@ -23,19 +23,22 @@ export class Fire {
   private flying = new Map<Bolt, Flying>();
   /** Flames that a blast leaves in the air for a moment. */
   private blasts: { ball: Ball; age: number; life: number; size: number }[] = [];
+  /** The spell that was cast last. */
+  private last: Spell | null = null;
   private burns = new Map<Foe, { due: number; smoke: number; licks: Ball[]; age: number }>();
   private flash = { power: 0, at: new THREE.Vector3() };
   private near = { power: 0, at: new THREE.Vector3() };
   private flicker = 0;
 
   constructor(private stage: Stage) {
-    this.flames = new Flames(72, stage.around, stage.pictured, Math.round(10 + 12 * stage.share));
+    this.flames = new Flames(72, stage.around, stage.pictured, Math.round(17 + 7 * stage.share));
     stage.group.add(this.flames);
   }
 
   get busy() { return this.flying.size + this.blasts.length + this.burns.size > 0; }
 
   happen(event: Happening) {
+    if (event.what === "cast") this.last = event.cast.spell;
     if (event.what === "forms") this.form(event.cast, event.bolt);
     else if (event.what === "leaves") this.leave(event.bolt);
     else if (event.what === "lands") this.land(event.cast, event.bolt);
@@ -43,7 +46,7 @@ export class Fire {
   }
 
   /** A puff of flame that cools down to smoke. */
-  private flame(at: THREE.Vector3, speed: THREE.Vector3, size: number, life: number, heat: number, grows = size * 1.6, streak = 0) {
+  private flame(at: THREE.Vector3, speed: THREE.Vector3, size: number, life: number, heat: number, grows = size * 1.6, streak = 0.07) {
     this.stage.motes.put({ at, speed, size, grows, life, heat, colour: SMOKE, thick: 0.62, drag: 2.6, lift: 1.5, turns: roll(-2.2, 2.2), streak, fadeIn: 0.06 });
   }
 
@@ -55,8 +58,8 @@ export class Fire {
 
   private form(cast: Cast, bolt: Bolt) {
     // A few large ones, or many small ones.
-    const at = new THREE.Vector3(...bolt.at), size = (0.12 + 0.14 / Math.sqrt(Math.max(1, cast.spell.count / 5))) * (0.9 + bolt.seed * 0.25);
-    this.flying.set(bolt, { ball: { at, reach: 0.01, back: new THREE.Vector3(), seed: bolt.seed, power: 0 }, size, run: 0 });
+    const at = new THREE.Vector3(...bolt.at), size = (0.12 + 0.14 / Math.sqrt(Math.max(1, cast.spell.count / 5))) * (0.9 + bolt.seed * 0.25) * (cast.spell.look?.size ?? 1);
+    this.flying.set(bolt, { ball: { at, reach: 0.01, back: new THREE.Vector3(), seed: bolt.seed, power: 0, dye: this.stage.dye }, size, run: 0 });
     for (let i = 0; i < 6; i++) { const off = around(0.7); this.stage.motes.put({ at: at.clone().add(off), speed: off.multiplyScalar(-3), size: roll(0.02, 0.045), life: roll(0.25, 0.42), colour: SPARK, shines: 1, tile: TILE.glow, streak: 0.03 }); }
   }
 
@@ -75,7 +78,7 @@ export class Fire {
     this.flash.at.copy(blast).addScaledVector(back, 0.4);
     this.flash.power = Math.min(3.0, this.flash.power + 1.7 * big);
     this.stage.shake(0.30 * big, at);
-    for (let i = 0; i < 2; i++) this.blasts.push({ ball: { at: blast.clone().add(around(0.25 * big)), reach: 0.1, back: new THREE.Vector3(0, 0.3, 0), seed: Math.random(), power: 1 }, age: -i * 0.05, life: roll(0.30, 0.42), size: roll(0.62, 0.86) * big });
+    for (let i = 0; i < 2; i++) this.blasts.push({ ball: { at: blast.clone().add(around(0.25 * big)), reach: 0.1, back: new THREE.Vector3(0, 0.3, 0), seed: Math.random(), power: 1, dye: this.stage.dye }, age: -i * 0.05, life: roll(0.42, 0.60), size: roll(0.80, 1.10) * big });
     motes.put({ at: blast.clone(), size: 2.0 * big, life: 0.12, colour: new THREE.Color(1.9, 0.8, 0.22), shines: 1, tile: TILE.glow, fadeIn: 0.05, grows: 10 });
     const many = Math.round((7 + 9 * share) * Math.min(1.2, 0.5 + big * 0.6));
     for (let i = 0; i < many; i++) {
@@ -95,7 +98,7 @@ export class Fire {
     this.flash.at.copy(middle);
     this.flash.power = Math.max(this.flash.power, 3.4 * big);
     this.stage.shake(0.5 * big, middle);
-    for (let i = 0; i < 3; i++) this.blasts.push({ ball: { at: new THREE.Vector3(x + roll(-0.5, 0.5), ground + tall * (0.2 + i * 0.25), z + roll(-0.5, 0.5)), reach: 0.1, back: new THREE.Vector3(0, 0.9, 0), seed: Math.random(), power: 1 }, age: -i * 0.06, life: roll(0.45, 0.6), size: roll(0.95, 1.25) * (0.6 + 0.4 * big) });
+    for (let i = 0; i < 3; i++) this.blasts.push({ ball: { at: new THREE.Vector3(x + roll(-0.5, 0.5), ground + tall * (0.2 + i * 0.25), z + roll(-0.5, 0.5)), reach: 0.1, back: new THREE.Vector3(0, 0.9, 0), seed: Math.random(), power: 1, dye: this.stage.dye }, age: -i * 0.06, life: roll(0.60, 0.85), size: roll(1.15, 1.50) * (0.6 + 0.4 * big) });
     for (let i = 0; i < many; i++) {
       const turn = i / many * Math.PI * 2 + roll(-0.15, 0.15), fast = roll(3, 6.5) * (0.6 + 0.4 * big);
       this.flame(new THREE.Vector3(x + Math.cos(turn) * wide, ground + roll(0.1, 0.4), z + Math.sin(turn) * wide), new THREE.Vector3(Math.cos(turn) * fast, roll(0.1, 0.9), Math.sin(turn) * fast), roll(0.3, 0.95), roll(0.5, 1.1), roll(0.75, 1.05), roll(1, 2.4));
@@ -106,6 +109,7 @@ export class Fire {
 
   /** Flames climb up an enemy for as long as it burns. */
   private burn(foe: Foe, delta: number, shown: Ball[]) {
+    this.stage.wear(foe.lit);
     let burn = this.burns.get(foe);
     if (!burn) this.burns.set(foe, burn = { due: 0, smoke: 0, age: 0, licks: LICKS.map((_, i) => ({ at: new THREE.Vector3(), reach: 0, back: new THREE.Vector3(), seed: i * 0.13 + Math.random(), power: 0 })) });
     const { share, motes } = this.stage, strong = Math.min(1, foe.burning / 1.2) * (0.45 + 0.55 * foe.charred);
@@ -116,6 +120,7 @@ export class Fire {
       lick.at.set(foe.x + Math.sin(foe.turn + turn) * far, foe.y + foe.tall * up, foe.z + Math.cos(foe.turn + turn) * far);
       lick.reach = foe.tall * 0.085 * size * (0.4 + 0.6 * strong);
       lick.back.set(-foe.push.x * 0.1, long * (0.5 + 0.5 * strong), -foe.push.z * 0.1);
+      lick.dye = this.stage.dye;
       lick.power = Math.min(1, burn.age * 3) * Math.min(1, foe.burning * 1.3) * (0.75 + 0.35 * wave);
       shown.push(lick);
     });
@@ -135,13 +140,14 @@ export class Fire {
     for (const cast of casts) for (const bolt of cast.bolts) {
       const item = this.flying.get(bolt);
       if (!item) continue;
+      this.stage.wear(cast.spell);
       const { ball, size } = item, flies = bolt.state === "flies", grown = over((cast.time - bolt.born) / TIMING.fire.grows), ready = Math.max(0, (cast.time - bolt.leaves + 0.2) / 0.2);
       way.set(...bolt.way);
       ball.at.set(...bolt.at);
       ball.reach = Math.max(0.01, size * grown * (1 + 0.06 * Math.sin(cast.time * 23 + bolt.seed * 9)));
       ball.power = Math.min(1, grown * 1.4) * (flies ? 1.15 : 0.95 + 0.25 * Math.min(1, ready));
       // Still, its flames go up. Flying, they lie behind it.
-      const want = flies ? way.clone().multiplyScalar(-size * 4.2) : new THREE.Vector3(0, size * 1.9 * grown, 0);
+      const trail = cast.spell.look?.trail ?? 1, want = flies ? way.clone().multiplyScalar(-size * (1.4 + 2.8 * trail)) : new THREE.Vector3(0, size * 1.9 * grown, 0);
       ball.back.lerp(want, 1 - Math.exp(-delta * (flies ? 16 : 8)));
       shown.push(ball);
       bright += grown * size / 0.26;
@@ -149,7 +155,7 @@ export class Fire {
       item.run += delta;
       if (flies) {
         trails.follow(bolt, ball.at.clone().addScaledVector(way, -size), size * 0.55, GLOW);
-        if (item.run > 0.022) {
+        if (item.run * trail > 0.022) {
           item.run = 0;
           const tail = ball.at.clone().addScaledVector(way, -size * 1.4);
           this.flame(tail.add(around(size * 0.4)), way.clone().multiplyScalar(roll(1, 4)).add(around(0.5)), size * roll(0.8, 1.2), roll(0.28, 0.6), roll(0.7, 0.95), size * 2.4);
@@ -179,6 +185,7 @@ export class Fire {
     const want = count ? Math.min(1.5, bright * 0.42) : warm ? 0.95 * Math.min(1, warm.burning) : 0;
     this.near.power += (want - this.near.power) * (1 - Math.exp(-delta * 8));
     this.flash.power *= Math.exp(-delta * 6);
+    this.stage.wear(count || !warm ? this.last : warm.lit);
     lights.set(0, this.near.at, GLOW, this.near.power * flutter);
     lights.set(1, this.flash.at, GLOW, this.flash.power);
   }

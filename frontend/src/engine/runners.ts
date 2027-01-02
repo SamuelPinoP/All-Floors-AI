@@ -1,6 +1,7 @@
 import type { SceneObject } from "../types";
+import { Ally } from "./allies";
 import { Foe } from "./foes";
-import { poseAt } from "./motion";
+import { poseAt, roomFor } from "./motion";
 import type { Parts, Rule } from "./parts";
 import { moved, poseOf } from "./tumble";
 import type { PlayerState, Runner, Running } from "./gameWorld";
@@ -17,11 +18,26 @@ const TOUCH = 0.55;
 /** Something a floor above or below isn't near. */
 const SAME_FLOOR = 2.2;
 
-const motion: Runner<"motion"> = (part, me) => {
+/** How near a door comes to the middle of somebody, and how many places on its way are looked at. */
+const CLEAR = 0.25, LOOKS = 7;
+/** How far a door opens when it has to go the other way, in degrees. Any more, and it would go into the wall. */
+const OTHER_WAY = 88;
+
+const motion: Runner<"motion"> = (part, me, world) => {
   const seconds = Math.max(0.1, part.seconds ?? 1), rest = part.wait ?? 0;
   // `going` is for something that moves by itself: closing it brings it home, opening it sets it off again.
   let progress = 0, wish = 0, going = Boolean(part.always), waited = rest;
-  const show = () => { const { position, turn } = poseAt(me.home, part, progress); me.place(position, turn); };
+  // Doors never go through anybody. One that wants to close waits in `shuts` until its way is free, and `other` is one that
+  // opened to its other side, because somebody stood where it would have gone.
+  const door = part.way === "swing" || part.way === "slide" && me.home.category === "building door", angle = part.angle ?? 100;
+  let shuts = false, other = false;
+  const at = (where: number, flip = other) => poseAt(me.home, flip ? { ...part, angle: -Math.sign(angle) * Math.min(Math.abs(angle), OTHER_WAY) } : part, where);
+  const show = () => { const { position, turn } = at(progress); me.place(position, turn); };
+  /** Whether nobody stands where it would go. Somebody it only moves away from is no trouble. */
+  const free = (to: number, flip = other) => {
+    const { size } = me.home, now = at(progress, flip), way = Array.from({ length: LOOKS }, (_, i) => at(progress + (to - progress) * (i + 1) / LOOKS, flip));
+    return world.bodies().every((body) => { const room = roomFor(now, size, body); return way.every((pose) => { const left = roomFor(pose, size, body); return left >= CLEAR || left >= room - 1e-4; }); });
+  };
   return {
     update(delta) {
       if (part.way === "spin") {
@@ -29,28 +45,52 @@ const motion: Runner<"motion"> = (part, me) => {
         progress = (progress + delta / seconds) % 1;
         return show();
       }
+      if (door && shuts && free(0)) { shuts = false; wish = 0; }
       if (progress === wish) {
         if (!going || (waited += delta) < rest) return;
         waited = 0;
         wish = 1 - wish;
       }
-      const step = delta / seconds;
-      progress = wish > progress ? Math.min(wish, progress + step) : Math.max(wish, progress - step);
+      const step = delta / seconds, before = progress, next = wish > progress ? Math.min(wish, progress + step) : Math.max(wish, progress - step);
+      if (door) {
+        // It opens to the side where nobody stands, and stays closed while there is none.
+        if (!before && part.way === "swing") {
+          other = !free(1, false);
+          if (other && !free(1, true)) return;
+        }
+        if (!free(next)) {
+          // Somebody came into its way: a closing door swings back, and an opening one waits.
+          if (!wish) { wish = 1; shuts = !part.always; }
+          return;
+        }
+      }
+      progress = next;
       show();
+      const there = progress === wish;
+      if (part.way === "swing") {
+        if (!before) world.noise("door_open", me);
+        if (!progress) world.noise("door_close", me);
+      } else {
+        if (there && !part.always) world.noise("lift_stop", me);
+        me.driven = !there;
+      }
     },
     act({ act }) {
       if (act !== "open" && act !== "close" && act !== "toggle") return false;
-      const open = act === "open" || (act === "toggle" && !(part.always ? going : wish));
+      const open = act === "open" || (act === "toggle" && !(part.always ? going : wish && !shuts));
+      shuts = false;
       if (part.always) going = open;
-      if (!part.always || !open) wish = open ? 1 : 0;
+      if (door && !open && !part.always && progress && !free(0)) shuts = true;
+      else if (!part.always || !open) wish = open ? 1 : 0;
       return true;
     },
-    save: () => (part.always && going && part.way === "spin" || !progress && !wish && going === Boolean(part.always) ? undefined : [Number(progress.toFixed(3)), wish, going ? 1 : 0]),
+    save: () => (part.always && going && part.way === "spin" || !progress && !wish && going === Boolean(part.always) ? undefined : [Number(progress.toFixed(3)), shuts ? 0 : wish, going ? 1 : 0, ...(other ? [1] : [])]),
     load(saved) {
       if (!Array.isArray(saved) || !saved.every(Number.isFinite)) return;
       progress = Math.min(1, Math.max(0, saved[0]));
       wish = saved[1] ? 1 : 0;
       going = Boolean(saved[2]);
+      other = Boolean(saved[3]);
       show();
     },
   };
@@ -72,6 +112,22 @@ const light: Runner<"light"> = (part, me) => {
     },
     save: () => (on === first ? undefined : on),
     load(saved) { on = Boolean(saved); me.lit = on ? 1 : 0; },
+  };
+};
+
+const sound: Runner<"sound"> = (part, me) => {
+  const first = part.on ?? true, heard = { name: part.name ?? "fire", volume: part.volume ?? 1, reach: part.reach ?? 20 };
+  let on = first;
+  const turn = (to: boolean) => { on = to; me.sounding = on ? heard : null; };
+  turn(first);
+  return {
+    act({ act }) {
+      if (act !== "sound_on" && act !== "sound_off" && act !== "sound_toggle") return false;
+      turn(act === "sound_on" || (act === "sound_toggle" && !on));
+      return true;
+    },
+    save: () => (on === first ? undefined : on),
+    load(saved) { turn(Boolean(saved)); },
   };
 };
 
@@ -164,5 +220,11 @@ const rules: Runner<"rules"> = (list, me, world) => {
   return running;
 };
 
+/** Somebody at the player's side. The fight moves them, as it does with an enemy. */
+const ally: Runner<"ally"> = (part, me) => {
+  const mine = me.ally = new Ally(part, me.home);
+  return { save: () => mine.save(), load: (saved) => mine.load(saved) };
+};
+
 /** Every kind of part, in the order they run each frame: rules before things are picked up, so a coin can still say something. A new kind is one more line here. */
-export const RUNNERS: { [K in keyof Parts]-?: Runner<K> } = { motion, light, body, foe, rules, item };
+export const RUNNERS: { [K in keyof Parts]-?: Runner<K> } = { motion, light, sound, body, foe, ally, rules, item };

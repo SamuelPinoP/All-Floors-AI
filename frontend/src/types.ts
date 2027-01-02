@@ -1,6 +1,8 @@
 import type { Parts } from "./engine/parts";
 import type { Spell } from "./engine/spells";
+import type { Grass } from "./lib/grass";
 import type { Look } from "./viewport/character/look";
+import type { Figure } from "./viewport/people/figure";
 
 export type Theme =
   | "cyberpunk"
@@ -80,6 +82,9 @@ export interface SceneObject {
   detail?: string;
   asset?: AssetRecipe;
   library_asset_id?: string;
+  /** What stood here first and what came back better from another program. `version` stands here now. */
+  versions?: ModelVersion[];
+  version?: string;
   group_id?: string;
   group_name?: string;
   material?: MaterialSettings;
@@ -103,8 +108,12 @@ export interface PersonLook extends Look {
   route_ends?: "back" | "round" | "stop";
   /** Which face, out of a million. People saved before faces had numbers go by their id. */
   face?: number;
+  /** What is set exactly about their body, face and clothes. The face number decides the rest. */
+  figure?: Figure | null;
+  /** The words they were made from. */
+  described?: string;
   /** What was written about them, for when they talk. */
-  persona?: { about: string; wants: string; manner: string } | null;
+  persona?: { about: string; wants: string; manner: string; voice?: string } | null;
 }
 
 export interface FoliageSettings {
@@ -154,6 +163,10 @@ export interface LibraryAsset {
   kind: SceneObject["kind"];
   category: string;
   size: [number, number, number];
+  /** What acts in a way of its own, such as a wall. */
+  prop_kind?: string;
+  /** Somebody who was made, in place of a recipe. */
+  person?: SceneObject["person"];
   recipe: AssetRecipe;
 }
 
@@ -279,10 +292,36 @@ export interface AssetSummary {
   render: string;
 }
 
+/** The part of a sound file that is heard, in seconds, and how it begins and ends. */
+export interface Take {
+  file: string; start?: number; end: number; fade_in?: number; fade_out?: number;
+  /** The recording it stands in for, when a sound has several, such as a door that opens and one that closes. */
+  heard?: string;
+}
+/** A sound or the music as it was at one time, or as it came back better from another program. */
+export interface ModelVersion { id: string; name: string; program?: string; made?: string; made_from?: string }
+export interface SoundVersion {
+  id: string; name: string; program?: string; made?: string; made_from?: string;
+  takes: Take[]; volume: number; pitch: number;
+  /** A piece of the studio's own music. */
+  piece?: string;
+}
+export interface SoundFile { name: string; seconds: number; license?: string; source?: string; made_by?: "person" | "ai" }
+
 export interface Preview {
   atmosphere?: AtmosphereTrack;
   atmosphere_presets?: Record<string, AtmosphereSettings>;
   wind?: WindSettings;
+  /** How people swim: times the usual speed, how many metres they dive, and how many seconds a breath lasts. */
+  swimming?: { speed: number; depth: number; breath: number };
+  /** The piece that plays in Play and in games, and how loud. */
+  music?: { piece: string; volume?: number; take?: Take };
+  /** How loud and how high kinds of sounds, or single ones, are next to how they came (`sound/mix.ts`). */
+  sound?: Record<string, { volume?: number; pitch?: number; takes?: Take[]; set?: "clear" | "soft" | "deep" | "trainers" | "boots" | "barefoot" | "breeze" | "open" | "gusts" } | undefined>;
+  /** The sound files that this world can use, by the name they are kept under. */
+  sound_files?: Record<string, SoundFile>;
+  /** What a sound or the music was before, and what it is now, for those with more than one version. */
+  sound_versions?: Record<string, SoundVersion[]>;
   water_features?: WaterFeature[];
   hidden_water_ids?: string[];
   terrain_material?: MaterialSettings | null;
@@ -309,6 +348,10 @@ export interface Preview {
     hydrology?: TerrainHydrology;
   };
   water: { visible: boolean; level_m: number; kind: string; coverage: number; bodies?: WaterBody[] };
+  /** The sea that somebody let in along one side, and its island (backend/app/engines/ocean.py). Without a side, only an island was added. */
+  ocean?: { side: "north" | "east" | "south" | "west" | null; share: number; island: { at: [number, number]; radius_m: number } | null } | null;
+  /** The grass where somebody chose how it looks. Without it, the land's own. */
+  grass?: Grass | null;
   roads: Road[];
   rivers: River[];
   /** Footpaths and vegetable beds worn into the ground. */
@@ -437,7 +480,11 @@ export interface ChatChange {
   label?: string;
   /** The number of the floor that came in or went. */
   floor?: number;
+  spell_id?: string;
 }
+
+/** One design to pick: somebody, or an object as it will stand in the world. */
+export interface DesignOffer { id: string; name: string; differs: string; person?: PersonLook; height?: number; thing?: SceneObject; spell?: Omit<Spell, "id" | "key"> & { key?: string } }
 
 export interface ChatTurn {
   id: string;
@@ -451,6 +498,21 @@ export interface ChatTurn {
   edited_at?: string | null;
   engine?: EngineInfo;
   error?: boolean;
+  /** What the message was answered with, to pick from. Every round stays. */
+  designs?: {
+    kind: "person" | "house" | "block" | "wall" | "bridge" | "spell" | "enemy";
+    /** Who read the words that spells were made from. The designs themselves are put together by rules. */
+    by?: "rules" | "ai";
+    rounds: Array<{ title: string; designs: DesignOffer[] }>;
+    question: { text: string; answers: Array<{ id: string; label: string }> } | null;
+    picked: string[];
+    /** The house, wall or bridge that stands in the world now, for another design to take its place. */
+    placed?: string;
+    /** Where the message wants it, in its own words. Without, somebody clicks where it stands. */
+    where?: string | null;
+  };
+  /** The sound that this answer offers to take to another program, and the program that was named. */
+  further?: { of: string; program: string | null };
 }
 
 export interface EditHistory {

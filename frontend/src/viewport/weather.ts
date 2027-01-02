@@ -79,10 +79,11 @@ const RAIN = /* glsl */ `
     float away = distance(at, eye), shown = step(d.w, amount) * step(roofAt(at.xz), at.y) * smoothstep(1.2, 4.5, away) * (1.0 - smoothstep(box.x * 0.38, box.x * 0.5, distance(at.xz, centre.xz)));
     vec3 side = normalize(cross(way, at - eye));
     // Never much thinner than a pixel, so far drops don't flicker.
-    float wide = max(0.005, away * pixel * 0.8);
-    vec3 place = at + way * (uv.y - 0.5) * mix(0.55, 1.1, d.x) + side * (uv.x - 0.5) * wide * 2.0;
+    float wide = max(0.0035, away * pixel * 0.62);
+    vec3 place = at + way * (uv.y - 0.5) * mix(0.7, 1.5, d.x) + side * (uv.x - 0.5) * wide * 2.0;
     vAt = uv;
-    vTone = tone * (0.30 + 0.30 * d.y) * shown * min(1.0, 0.005 / (away * pixel * 0.8) + 0.25) + lampsAt(at) * 0.08 * shown;
+    // A falling drop is a thin veil and not a white line: you see through it, a few near ones catch the light, and far ones are only a haze together.
+    vTone = tone * (0.10 + 0.34 * d.y * d.y * d.y) * shown * min(1.0, 0.0045 / (away * pixel * 0.62) + 0.20) + lampsAt(at) * 0.06 * shown;
     gl_Position = shown > 0.0 ? projectionMatrix * viewMatrix * vec4(place, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
   }`;
 const RAIN_INK = /* glsl */ `

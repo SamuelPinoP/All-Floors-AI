@@ -15,6 +15,12 @@ vi.mock("../models/library", () => ({
       });
       return { ...part("M_Car_Paint"), also: [part("M_Car_Trim"), part("M_Car_Glass", true)] };
     }
+    if (name.startsWith("tree")) {
+      const part = (material: string) => ({ name, levels: [new THREE.PlaneGeometry(1, 1)], material: new THREE.MeshStandardMaterial({ name: material, side: THREE.DoubleSide, alphaTest: material === "Leaves" ? 0.5 : 0 }) });
+      return { ...part(name === "tree-felled" ? "Cut wood" : "Bark"), also: name === "tree-felled" ? [part("Bark")] : [part("Leaves")] };
+    }
+    // Made in another program, with no lighter copies.
+    if (name === "vase") return { name, levels: [new THREE.SphereGeometry(0.5, 40, 30)], material: new THREE.MeshStandardMaterial(), made: { size: new THREE.Vector3(1, 1, 1), foot: new THREE.Vector3() } };
     const levels = [3, 2, 1].map((n) => {
       const box = new THREE.BoxGeometry(1, 1, 1, n, n, n);
       box.setAttribute("_paint", new THREE.BufferAttribute(new Float32Array(box.getAttribute("position").count).fill(1), 1));
@@ -114,6 +120,50 @@ describe("street things from finished models", () => {
     await props.ready;
     expect((props.children[0] as THREE.InstancedMesh).instanceColor).toBeNull();
     expect(props.alone(statue, false)![0].scale.toArray()).toEqual([2, 5, 3]);
+  });
+  it("draws copies of a brought model lighter further away, and hands every level to files for games", async () => {
+    const asset = { archetype: "own_model", params: { model: "vase" }, materials: {} } as unknown as SceneObject["asset"], changed = vi.fn();
+    const props = new Props(quality("high"), changed), vases = [1, 12, 90].map((x) => thing("vase", x, [1, 1, 1], { asset, library_asset_id: "own_vase" }));
+    props.place(vases.map((object) => ({ object, name: "own/vase" as const, y: 0 })));
+    await props.ready;
+    const material = (props.children[0] as THREE.InstancedMesh).material;
+    await props.lighter;
+    props.update(new THREE.Vector3(0, 0, 0));
+    expect(shown(props)).toEqual([1, 1, 1]);
+    // The surface stays the one that was already prepared.
+    expect((props.children as THREE.InstancedMesh[]).every((mesh) => mesh.material === material)).toBe(true);
+    expect(changed).toHaveBeenLastCalledWith(false);
+    const [full, half, eighth] = [0, 1, 2].map((level) => props.alone(vases[0], false, level)![0].geometry.index!.count / 3);
+    expect(half).toBeLessThanOrEqual(full / 2);
+    expect(eighth).toBeLessThan(full / 6);
+    props.dispose();
+  });
+  it("moves a tree that was changed in the world's own wind, and its shadow with it", async () => {
+    const wind = { time: { value: 3 }, strength: { value: 0.5 }, direction: { value: new THREE.Vector2(1, 0) } };
+    const own = (model: string) => thing(model, 0, [6, 9, 6], { asset: { archetype: "own_model", params: { model }, materials: {} } as unknown as SceneObject["asset"], library_asset_id: `own_${model}` });
+    const drawn = async (model: string, blows: typeof wind | null) => {
+      const props = new Props(quality("high"), () => {}, blows), object = own(model);
+      props.place([{ object, name: `own/${model}`, y: 0 }]);
+      await props.ready;
+      return props.children as THREE.InstancedMesh[];
+    };
+    const compiled = (material: THREE.Material) => {
+      const shader = { uniforms: {} as Record<string, unknown>, vertexShader: "#include <begin_vertex>", fragmentShader: "#include <normal_fragment_begin>" };
+      material.onBeforeCompile(shader as never, null as never);
+      return shader;
+    };
+    const [bark, leaves] = await drawn("tree1", wind);
+    for (const { material, customDepthMaterial } of [bark, leaves]) for (const part of [material as THREE.Material, customDepthMaterial!]) {
+      const shader = compiled(part);
+      expect(shader.uniforms).toEqual({ treeTime: wind.time, treeWind: wind.strength, treeWay: wind.direction });
+      expect(shader.vertexShader).toContain("swayedOwn(position, instanceMatrix)");
+    }
+    expect((leaves.customDepthMaterial as THREE.MeshDepthMaterial).alphaTest).toBe(0.5);
+    // Light shines through leaves, not through wood.
+    expect(compiled(leaves.material as THREE.Material).fragmentShader).toContain("LEAF_THROUGH");
+    expect(compiled(bark.material as THREE.Material).fragmentShader).not.toContain("LEAF_THROUGH");
+    // A trunk that lies on the ground stays still, and so does everything in a picture without wind.
+    for (const [model, blows] of [["tree-felled", wind], ["tree1", null]] as const) expect((await drawn(model, blows)).every(({ customDepthMaterial }) => !customDepthMaterial)).toBe(true);
   });
   it("exports a thing by itself with its paint in its colour", async () => {
     const props = new Props(quality("high"), () => {}), machine = thing("vending_machine");

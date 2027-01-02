@@ -28,6 +28,13 @@ function styleOf(plan: Plan): Style {
   const clay = paint("tiles", new THREE.Color("#a65b41").lerp(plan.trim, 0.35)), slate = paint("slate", "#565b61"), shingle = paint("slate", "#6b5547");
   const cream = WHITE, shutters = paint("planks", roll.pick(SHUTTERS)), door = paint("planks", roll.pick(DOORS));
   const body = (wall: Wall) => paint(wall, plan.body), base = { shutters, door, trim: cream, beams: null, ivy: false };
+  if (plan.spooky) {
+    const old = paint("planks", "#38332e");
+    return {
+      ...base, main: body(plan.wall ?? "plaster"), foot: paint("stone", "#5f5b54"), footHigh: "plinth", beams: null, tiles: paint("slate", "#34363a"),
+      trim: old, shutters: null, door: paint("planks", roll.pick(["#3a231c", "#2c2a2b", "#4a2320"])), ivy: true,
+    };
+  }
   if (plan.wall) {
     return { ...base, main: body(plan.wall), foot: plan.wall === "brick" ? body("brick") : stone, footHigh: "plinth", tiles: plan.wall === "brick" ? slate : shingle, shutters: plan.wall === "brick" ? null : shutters };
   }
@@ -56,21 +63,17 @@ function timber(side: Side, v0: number, v1: number, holes: Hole[], look: Paint) 
 
 export function raiseHouse(shape: Shape, plan: Plan, fine: number) {
   const roll = dice(plan.seed * 31 + 7), style = styleOf(plan), ground = groundFloor(plan).frame as ReturnType<typeof houseFrame>;
-  const { over, w, d, z, alongX, span, rise, eave, step, storeys, tall, high, wide, bays: baysOn } = ground;
-  const sides = sidesOf(shape, 0, 0, z, w, d), frame = style.beams ? paint("plain", "#efe9dc") : WHITE;
+  const { over, w, d, z, alongX, span, rise, eave, step, storeys, tall, high } = ground;
+  const sides = sidesOf(shape, 0, 0, z, w, d), frame = plan.spooky ? paint("plain", "#4a453d") : style.beams ? paint("plain", "#efe9dc") : WHITE;
 
   sides.forEach((side, face) => {
     // A foot below ground too, so a house on a slope never floats.
     side.quad(0, -3, side.width, step, style.foot, 0.06);
     side.shape.face([side.at(0, step, 0.06), side.at(side.width, step, 0.06), side.at(side.width, step, 0), side.at(0, step, 0)], style.foot);
-    const bays = baysOn(face);
     for (let storey = 0; storey < storeys; storey++) {
-      const floor = step + storey * tall, low = floor + Math.min(0.92, tall * 0.33), holes: Hole[] = [], [entrance] = face === 0 && storey === 0 ? ground.doors : [];
+      const floor = step + storey * tall, holes: Hole[] = [], [entrance] = face === 0 && storey === 0 ? ground.doors : [];
       if (storey === 0) holes.push(...(entrance ? [entrance] : []), ...ground.windows[face]);
-      else for (let bay = 0; bay < bays; bay++) {
-        const u = side.width * (bay + 0.5) / bays;
-        if (face !== 3 || !roll.chance(0.3)) holes.push({ u0: u - wide / 2, v0: low, u1: u + wide / 2, v1: low + high });
-      }
+      else holes.push(...ground.up[storey - 1].windows[face]);
       const stony = style.footHigh === "storey" && storey === 0, skin = stony ? style.foot : style.main;
       wall(side, 0, floor, side.width, floor + tall, holes, skin, 0.2, stony ? style.trim : skin);
       if (style.beams) timber(side, floor, Math.min(floor + tall, eave - 0.12), holes, style.beams);
@@ -79,6 +82,7 @@ export function raiseHouse(shape: Shape, plan: Plan, fine: number) {
         surround: style.beams ? undefined : stony ? paint("plain", "#d8d0c0") : style.trim, shutters: face === 0 && !style.beams ? style.shutters ?? undefined : undefined,
       };
       for (const hole of holes) if (hole !== entrance) windowIn(side, hole, look, homeRoom(hole, floor, tall - 0.2, roll), fine);
+      if (plan.spooky && fine > 0) for (const hole of holes) if (hole !== entrance) { if (roll.chance(0.4)) boardUp(side, hole, roll); else if (face === 0) looseShutters(side, hole, roll); }
       if (entrance) porchAt(shape, side, entrance, style, step, fine);
       if (fine > 0 && face === 0 && style.shutters && storey > 0) for (const hole of holes) flowerBox(side, hole, roll);
     }
@@ -96,10 +100,16 @@ export function raiseHouse(shape: Shape, plan: Plan, fine: number) {
   const pitch = { x: 0, z, w, d, eave, rise, over };
   const low = plan.roof === "hip" ? hipRoof(shape, pitch, style.tiles, style.trim) : gableRoof(shape, pitch, alongX, style.tiles, style.trim);
   if (fine > 0 && (alongX || plan.roof === "hip")) for (const side of [sides[0], sides[2]]) {
-    side.box(-over, low - 0.13, over - 0.01, side.width + over, low, over + 0.11, STEEL, { back: true });
-    side.box(0.12, 0.2, 0, 0.21, low - 0.1, 0.09, STEEL, { top: false });
+    const gutter = plan.spooky ? DARK : STEEL;
+    side.box(-over, low - 0.13, over - 0.01, side.width + over, low, over + 0.11, gutter, { back: true });
+    side.box(0.12, 0.2, 0, 0.21, low - 0.1, 0.09, gutter, { top: false });
   }
-  const attic = alongX && plan.roof === "gable" && rise > 2.1 && (plan.rows > storeys || roll.chance(0.55));
+  if (plan.spooky && rise > 1.8 && w > 9 && (alongX || plan.roof === "hip")) {
+    const tower = plan.roof === "gable";
+    frontGables(shape, plan, ground, style, frame, tower ? [0.27] : [-0.25, 0.25], roll, fine);
+    if (tower) turret(shape, plan, ground, style, frame, roll, fine);
+  }
+  const attic = !plan.spooky && alongX && plan.roof === "gable" && rise > 2.1 && (plan.rows > storeys || roll.chance(0.55));
   if (attic) {
     const count = Math.max(1, Math.min(plan.columns, Math.floor(w / 3.2))), up = 0.16, out = d / 2 * (1 - up) - 0.05;
     for (let i = 0; i < count; i++) {
@@ -107,18 +117,73 @@ export function raiseHouse(shape: Shape, plan: Plan, fine: number) {
     }
   }
   if (plan.height > 4.5) {
-    const brick = style.footHigh === "storey" ? style.foot : paint("brick", "#9a5a45"), end = (roll.chance(0.5) ? 1 : -1);
+    const brick = plan.spooky ? paint("brick", "#4b3a36") : style.footHigh === "storey" ? style.foot : paint("brick", "#9a5a45"), end = (roll.chance(0.5) ? 1 : -1);
     if (alongX && plan.roof !== "hip") chimney(shape, end * (w / 2 - 0.9), z - span * 0.14, eave, plan.height + 0.55, brick);
     else chimney(shape, w * 0.13 * end, z - d * 0.12, eave, plan.height + 0.55, brick);
   }
   if (style.ivy && fine > 0) {
-    const side = sides[roll.chance(0.5) ? 0 : 1], left = roll.chance(0.5), tones = ["#3d5a2b", "#4c6d33", "#5f8040", "#34502a"].map((tone) => new THREE.Color(tone));
+    const side = sides[roll.chance(0.5) ? 0 : 1], left = roll.chance(0.5), tones = (plan.spooky ? ["#4d4636", "#5a5040", "#3b372c", "#6a6048"] : ["#3d5a2b", "#4c6d33", "#5f8040", "#34502a"]).map((tone) => new THREE.Color(tone));
     const reach = side.width * 0.26;
     leaves(shape, fine > 1 ? 620 : 260, () => {
       const v = Math.pow(roll.roll(), 1.4) * eave * 0.96, spread = reach * (1.15 - v / eave) * (0.6 + 0.4 * Math.sin(v * 2.1)), u = Math.pow(roll.roll(), 1.5) * spread;
       return [side.at(left ? u : side.width - u, v, 0.05 + roll.roll() * 0.1), side.normal];
     }, 0.115, tones, roll);
   }
+}
+
+/** A board on a wall, with its middle at `u`, `v` and turned by `lean`. */
+function plank(side: Side, u: number, v: number, half: number, high: number, lean: number, low: number, out: number, look: Paint) {
+  const at = (s: number, t: number, o: number) => side.at(u + s * half * Math.cos(lean) - t * high * Math.sin(lean), v + s * half * Math.sin(lean) + t * high * Math.cos(lean), o);
+  side.shape.face([at(-1, -1, out), at(1, -1, out), at(1, 1, out), at(-1, 1, out)], look, [[0, 0], [half * 2, 0], [half * 2, high * 2], [0, high * 2]]);
+  side.shape.face([at(1, -1, low), at(-1, -1, low), at(-1, 1, low), at(1, 1, low)], look);
+  for (const [a, b, c, d] of [[-1, 1, 1, 1], [1, -1, -1, -1], [1, 1, 1, -1], [-1, -1, -1, 1]]) side.shape.face([at(a, b, out), at(c, d, out), at(c, d, low), at(a, b, low)], look);
+}
+
+/** Rough boards nailed across a window, none of them straight. */
+function boardUp(side: Side, { u0, u1, v0, v1 }: Hole, roll: ReturnType<typeof dice>) {
+  const count = 2 + Math.round(roll.roll());
+  for (let i = 0; i < count; i++) plank(side, (u0 + u1) / 2, v0 + (v1 - v0) * (i + 0.5) / count + roll.range(-0.08, 0.08), (u1 - u0) / 2 + 0.16, roll.range(0.08, 0.12), roll.range(-0.24, 0.24), 0.01, 0.045, paint("planks", roll.pick(["#5c5143", "#4b4236", "#6b6152"])));
+}
+
+/** Shutters that hang by one hinge, or are gone. */
+function looseShutters(side: Side, { u0, u1, v0, v1 }: Hole, roll: ReturnType<typeof dice>) {
+  const wide = (u1 - u0) * 0.24, look = paint("planks", "#2b2622");
+  for (const way of [-1, 1]) if (roll.chance(0.8)) plank(side, way < 0 ? u0 - 0.15 - wide : u1 + 0.15 + wide, (v0 + v1) / 2 - 0.02, wide, (v1 - v0) / 2, roll.chance(0.4) ? way * roll.range(0.05, 0.13) : 0, 0.005, 0.045, look);
+}
+
+/** Steep gables that rise from the front wall into the roof, each with a tall window. */
+function frontGables(shape: Shape, plan: Plan, { w, d, z, eave, rise, span }: ReturnType<typeof houseFrame>, style: Style, frame: Paint, spots: number[], roll: ReturnType<typeof dice>, fine: number) {
+  const g = Math.min(4.8, w * 0.23), up = Math.min(1.5, rise * 0.3), peak = Math.min(g * 0.82, rise * 0.94 - up), run = Math.min(span / 2, (up + peak) / rise * span / 2) + 0.25, front = z + d / 2 + 0.04, mid = front - run / 2;
+  for (const spot of spots) {
+    const x = w * spot, sides = sidesOf(shape, x, 0, mid, g, run), u = g / 2, hole = { u0: u - 0.46, v0: eave + 0.1, u1: u + 0.46, v1: eave + up + peak * 0.36 };
+    sides.slice(0, 2).concat(sides[3]).forEach((side, i) => wall(side, 0, i ? eave - 0.05 : eave - 0.3, side.width, eave + up, i ? [] : [{ ...hole, v1: eave + up }], style.main, 0.16, style.trim));
+    // The window goes on up into the point of the gable, so the wall around it is made of three parts.
+    const face = sides[0], v1 = hole.v1, slope = (v: number) => (eave + up + peak - v) / peak * g / 2, top = slope(v1);
+    face.shape.face([face.at(0, eave + up), face.at(hole.u0, eave + up), face.at(hole.u0, v1), face.at(u - top, v1)], style.main, [[0, eave + up], [hole.u0, eave + up], [hole.u0, v1], [u - top, v1]], face.normal);
+    face.shape.face([face.at(hole.u1, eave + up), face.at(g, eave + up), face.at(u + top, v1), face.at(hole.u1, v1)], style.main, [[hole.u1, eave + up], [g, eave + up], [u + top, v1], [hole.u1, v1]], face.normal);
+    face.gable(v1, eave + up + peak - v1, style.main, u - top, u + top);
+    windowIn(face, hole, { frame, panes: [2, 4], deep: 0.16, sill: style.trim, surround: style.trim }, homeRoom(hole, eave - 0.6, 3, roll), fine);
+    if (fine > 0 && roll.chance(0.5)) boardUp(face, hole, roll);
+    gableRoof(shape, { x, z: mid, w: g, d: run, eave: eave + up, rise: peak, over: 0.28 }, false, style.tiles, style.trim);
+    shape.post(x, eave + up + peak, eave + up + peak + 0.7, front + 0.2, 0.03, DARK, 6, 0.008);
+  }
+}
+
+/** A narrow tower that grows out of the front corner of an old house, over its rooms. */
+function turret(shape: Shape, plan: Plan, { w, d, z, eave, tall }: ReturnType<typeof houseFrame>, style: Style, frame: Paint, roll: ReturnType<typeof dice>, fine: number) {
+  const s = Math.min(3.3, w * 0.24), x = (-w + s) / 2 - 0.18, mid = z + (d - s) / 2 + 0.18, from = eave - Math.min(1.1, tall * 0.25), to = Math.max(eave + 2.1, plan.height * 0.84);
+  sidesOf(shape, x, 0, mid, s, s).forEach((side, face) => {
+    const u = s / 2, hole = { u0: u - 0.34, v0: to - 1.75, u1: u + 0.34, v1: to - 0.45 };
+    // Two sides stand in front of the walls. The other two begin above the rooms.
+    const foot = face === 0 || face === 3 ? from : eave - 0.05;
+    wall(side, 0, foot, s, to, face === 0 || face === 3 || to - eave > 3 ? [hole] : [], style.main, 0.16, style.trim);
+    if (face === 0 || face === 3 || to - eave > 3) windowIn(side, hole, { frame, panes: [1, 3], deep: 0.16, sill: style.trim }, homeRoom(hole, to - 2.4, 2.2, roll), fine);
+    if (foot === from) side.box(-0.05, from - 0.14, -0.18, s + 0.05, from, 0.1, style.trim, { bottom: true });
+    side.box(-0.05, to - 0.2, 0, s + 0.05, to, 0.07, style.trim);
+  });
+  const rise = s * 1.25;
+  hipRoof(shape, { x, z: mid, w: s, d: s, eave: to, rise, over: 0.28 }, style.tiles, style.trim);
+  shape.post(x, to + rise - 0.1, to + rise + 0.9, mid, 0.035, DARK, 6, 0.01);
 }
 
 function flowerBox(side: Side, hole: Hole, roll: ReturnType<typeof dice>) {

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { openGlb, type Glb } from "../models/glbFile";
+import { compact } from "./clay";
 
 export type Vec3 = [number, number, number];
 
@@ -26,7 +27,7 @@ export interface Skin {
   surface: Surface;
 }
 
-export interface Part { id: string; name: string; /** What its file calls it, which scripts in games may look for. Gone once somebody gives it another name. */ file?: string; position: Vec3; turn: [number, number, number, number]; scale: Vec3; skins: Skin[] }
+export interface Part { /** Somebody chose the point it turns around, which is its origin. */ pinned?: true; id: string; name: string; /** What its file calls it, which scripts in games may look for. Gone once somebody gives it another name. */ file?: string; position: Vec3; turn: [number, number, number, number]; scale: Vec3; skins: Skin[] }
 
 /** A model as it is being edited: its parts, each on its own. Nothing in it ever changes in place, so an older one is a step to go back to. */
 export type Draft = readonly Part[];
@@ -58,7 +59,7 @@ export async function openDraft(file: ArrayBuffer): Promise<{ draft: Draft; sour
     if (!surface) surfaces.set(number ?? material, surface = { name: material.name || "Surface", material, from: number, look: null });
     // The loader numbers names that come twice. The file knows them as they are.
     const called = (parser.json as Glb["json"]).nodes?.[known(owner)?.nodes ?? -1]?.name ?? owner.name;
-    const part = parts.get(owner) ?? { id: newId(), name: called.replace(/^SM_|_LOD0$/g, "").replaceAll("_", " ").replace(/([a-z])([A-Z])/g, (_, a: string, b: string) => `${a} ${b.toLowerCase()}`).trim() || "Part", file: called || undefined, ...poseFrom(owner.matrixWorld), skins: [] };
+    const part = parts.get(owner) ?? { id: newId(), name: called.replace(/^SM_|_LOD0$/g, "").replaceAll("_", " ").replace(/([a-z])([A-Z])/g, (_, a: string, b: string) => `${a} ${b.toLowerCase()}`).trim() || "Part", file: called || undefined, ...poseFrom(owner.matrixWorld), ...(owner.userData.turns_here === true ? { pinned: true as const } : {}), skins: [] };
     // A surface with colours at its corners is drawn by a material of its own.
     part.skins.push({ geometry: item.geometry, from: meshes === null ? null : [meshes, primitives], surface: surface.material === material ? surface : { ...surface, material } });
     parts.set(owner, part);
@@ -119,8 +120,29 @@ export function boxOf(parts: readonly Part[]): THREE.Box3 {
 
 /** Where a part turns and grows from: its own origin, such as a door's hinge, or its middle when its origin is somewhere else. */
 export function pivotOf(part: Part): THREE.Vector3 {
-  const box = boxOf([part]), origin = new THREE.Vector3(...part.position), room = box.getSize(new THREE.Vector3()).length() * 0.06;
+  const origin = new THREE.Vector3(...part.position);
+  if (part.pinned) return origin;
+  const box = boxOf([part]), room = box.getSize(new THREE.Vector3()).length() * 0.06;
   return box.clone().expandByScalar(room).containsPoint(origin) ? origin : box.getCenter(new THREE.Vector3());
+}
+
+/** Sides of a part, as it was made: it looks along its own +Z, and its left is at +X. */
+export const SPOTS = { middle: [0.5, 0.5, 0.5], top: [0.5, 1, 0.5], bottom: [0.5, 0, 0.5], left: [1, 0.5, 0.5], right: [0, 0.5, 0.5], front: [0.5, 0.5, 1], back: [0.5, 0.5, 0] } as const;
+export type Spot = keyof typeof SPOTS;
+
+/** Where one of its sides is, in the model. */
+export function spotOf(part: Part, spot: Spot): THREE.Vector3 {
+  const { min, max } = boxOf([{ ...part, position: [0, 0, 0], turn: [0, 0, 0, 1], scale: [1, 1, 1] }]), [x, y, z] = SPOTS[spot];
+  return new THREE.Vector3(min.x + (max.x - min.x) * x, min.y + (max.y - min.y) * y, min.z + (max.z - min.z) * z).applyMatrix4(placeOf(part));
+}
+
+/** Lets a part turn around another point of the model. It stays where it is: its shape moves in its own measures as far as its origin goes. */
+export function turningAt(draft: Draft, id: string, point: THREE.Vector3): Draft {
+  return change(draft, id, (part) => {
+    const by = point.clone().applyMatrix4(placeOf(part).invert());
+    if (by.lengthSq() < 1e-12) return part.pinned ? part : { ...part, pinned: true };
+    return { ...part, pinned: true, position: point.toArray(), skins: part.skins.map((skin) => ({ ...skin, geometry: skin.geometry.clone().translate(-by.x, -by.y, -by.z), from: null })) };
+  });
 }
 
 function freeName(draft: Draft, name: string): string {
@@ -177,12 +199,55 @@ export const stepsFrom = (draft: Draft): Steps => ({ all: [draft], at: 0 });
 export const stepOn = ({ all, at }: Steps, draft: Draft): Steps => (draft === all[at] ? { all, at } : { all: [...all.slice(Math.max(0, at - 98), at + 1), draft], at: Math.min(at, 98) + 1 });
 export const stepBy = ({ all, at }: Steps, by: number): Steps => ({ all, at: THREE.MathUtils.clamp(at + by, 0, all.length - 1) });
 
+/** Which triangles of a part are meant, for each of its surfaces. */
+export type Marks = ReadonlyArray<ReadonlySet<number>>;
+
+/** Makes the marked triangles of a part a part of their own. All of it or none of it changes nothing. */
+export function cut(draft: Draft, id: string, marks: Marks, name?: string): { draft: Draft; id: string } | null {
+  const part = draft.find((one) => one.id === id);
+  if (!part) return null;
+  const share = (marked: boolean) => part.skins.flatMap((skin, k) => {
+    const { geometry } = skin, index = geometry.index, count = (index?.count ?? geometry.getAttribute("position").count) / 3, corners: number[] = [];
+    // A surface that is untouched stays as its file has it.
+    if (!marked && !marks[k]?.size) return [skin];
+    for (let face = 0; face < count; face++) if (Boolean(marks[k]?.has(face)) === marked) for (let c = 0; c < 3; c++) corners.push(index ? index.getX(face * 3 + c) : face * 3 + c);
+    return corners.length ? [{ ...skin, geometry: compact(geometry, corners), from: null }] : [];
+  });
+  const [out, rest] = [share(true), share(false)];
+  if (!out.length || !rest.length) return null;
+  const next: Part = { ...part, id: newId(), name: name ?? freeName(draft, part.name), file: undefined, pinned: undefined, skins: out };
+  return { draft: [...draft.map((one) => (one.id === id ? { ...part, skins: rest } : one)), next], id: next.id };
+}
+
+/** The top of something with sides, such as the roof of a car: what lies flat above everything else, in one piece. */
+export function topOf(part: Part): Marks | null {
+  const box = boxOf([part]), from = box.min.y + (box.max.y - box.min.y) * 0.72, place = placeOf(part), turned = new THREE.Matrix3().getNormalMatrix(place), [a, b, c] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  const { geometry } = part.skins[0], at = geometry.getAttribute("position"), index = geometry.index, count = (index?.count ?? at.count) / 3, open = new Map<string, number[]>(), flat = new Set<number>(), keys: string[][] = [];
+  for (let face = 0; face < count; face++) {
+    const corners = [a, b, c].map((to, k) => to.fromBufferAttribute(at, index ? index.getX(face * 3 + k) : face * 3 + k));
+    const key = corners.map((corner) => corner.toArray().map((value) => value.toFixed(4)).join());
+    const middle = a.clone().add(b).add(c).divideScalar(3).applyMatrix4(place), way = b.clone().sub(a).cross(c.clone().sub(a)).applyMatrix3(turned).normalize();
+    if (middle.y < from || way.y < 0.45) continue;
+    flat.add(face); keys[face] = key;
+    for (const one of key) { const list = open.get(one); if (list) list.push(face); else open.set(one, [face]); }
+  }
+  // Only the largest stretch that hangs together, so no rail or aerial comes along.
+  let best = new Set<number>();
+  const left = new Set(flat);
+  for (const start of flat) if (left.delete(start)) {
+    const piece = new Set([start]), waiting = [start];
+    while (waiting.length) for (const one of keys[waiting.pop()!]) for (const next of open.get(one)!) if (left.delete(next)) { piece.add(next); waiting.push(next); }
+    if (piece.size > best.size) best = piece;
+  }
+  return best.size > 3 ? part.skins.map((_, i) => (i ? new Set<number>() : best)) : null;
+}
+
 /** A part made of pieces that don't touch, each as a part of its own. The largest keeps the name. */
 export function split(draft: Draft, id: string, pieces: THREE.BufferGeometry[][]): Draft {
   const part = draft.find((one) => one.id === id);
   if (!part || pieces.length < 2) return draft;
   const parts = pieces.map((shapes, i): Part => ({
-    ...part, id: i ? newId() : part.id, name: i ? `${part.name} ${i + 1}` : part.name, file: i ? undefined : part.file,
+    ...part, id: i ? newId() : part.id, name: i ? `${part.name} ${i + 1}` : part.name, file: i ? undefined : part.file, pinned: i ? undefined : part.pinned,
     skins: part.skins.flatMap((skin, k) => (shapes[k].index!.count ? [{ ...skin, geometry: shapes[k], from: null }] : [])),
   }));
   return draft.flatMap((one) => (one.id === id ? parts : [one]));

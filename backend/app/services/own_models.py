@@ -204,7 +204,10 @@ def changed(folder: Path, raw: bytes, thing: dict[str, Any],
 
 def models_in(project: dict[str, Any]) -> set[str]:
     """The names of the models a project needs, in its world and in its library."""
-    things = [item.get("asset") for item in (project.get("preview") or {}).get("objects") or []]
+    objects = (project.get("preview") or {}).get("objects") or []
+    things = [item.get("asset") for item in objects]
+    # A version that isn't chosen now can be chosen again.
+    things += [version["look"].get("asset") for item in objects for version in item.get("versions") or []]
     things += [entry.get("recipe") for entry in (project.get("asset_library") or {}).values()
                if isinstance(entry, dict)]
     return {name for asset in things if (name := model_of({"asset": asset}))}

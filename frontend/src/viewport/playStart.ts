@@ -81,6 +81,26 @@ function spots(preview: Preview, rocks: Near[]): { x: number; z: number }[] {
   return list;
 }
 
+/** Metres between the player and somebody they want to meet, next to how large that is. */
+const MEETS = 11;
+/** Where Play begins for somebody who wants to meet an enemy: a dry, level spot in front of it, looking at it. Null when there is none around it. */
+export function meetingView(preview: Preview, { position: [x, , z], size, rotation_y }: SceneObject, outside: ((x: number, z: number) => number) | null = null, blocked?: Blocked): Opening | null {
+  const height = land(preview, outside), large = Math.max(...size);
+  for (const near of [1, 1.35, 0.7, 1.8, 0.5]) for (let i = 0; i < 16; i++) {
+    // In front of it first, then further and further round to both sides.
+    const turn = rotation_y + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * Math.PI / 8, away = (MEETS + large * 1.5) * near, spot = { x: x + Math.sin(turn) * away, z: z + Math.cos(turn) * away };
+    if (!canWalk(spot, preview, blocked) || inRiver(preview, spot.x, spot.z)) continue;
+    // No hill, wall or rock in between.
+    const here = height(spot.x, spot.z) + EYE, there = height(x, z) + size[1] * 0.7;
+    const clear = Array.from({ length: 9 }, (_, k) => (k + 0.5) / 9 * (1 - (large * 0.75 + 1) / away)).every((t) => {
+      const at = { x: spot.x + (x - spot.x) * t, z: spot.z + (z - spot.z) * t };
+      return height(at.x, at.z) < here + (there - here) * t - 0.2 && canWalk(at, preview, blocked);
+    });
+    if (clear) return { ...spot, yaw: Math.atan2(spot.x - x, spot.z - z) };
+  }
+  return null;
+}
+
 /**
  * Where Play begins, and which way it looks: a dry, level, open spot whose view has depth, a
  * skyline, water, rocks or buildings in it, lit from the side. `sun` is the direction of the light.

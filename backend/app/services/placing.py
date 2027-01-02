@@ -42,6 +42,12 @@ _PERSON = (0.55, 1.72, 0.4)
 _STEEPEST = 22.0
 
 
+def along_a_road(message: str) -> str | None:
+    """The words of a message that want something beside a road, or None."""
+    found = _ALONG_A_ROAD.search(message)
+    return found.group(0) if found else None
+
+
 @dataclass(frozen=True)
 class Spot:
     x: float
@@ -58,6 +64,9 @@ class Asked:
     selected_object_id: str | None = None
     looking_at: Point | None = None
     placed: tuple[Any, ...] = ()
+    # The very spot for what is added, and the way it faces: somebody clicked it, or the words name it.
+    at: Point | None = None
+    turn: float = 0.0
 
 
 @dataclass
@@ -295,12 +304,14 @@ def settle(preview: dict[str, Any], library: dict[str, Any], commands: Sequence[
         x, y, z = command.position
         # The local AI answers with the middle of the world when it doesn't know.
         chosen = says_where and (x, z) != (0, 0)
-        if chosen and high:
+        if asked.at:
+            (x, z), chosen = asked.at, True
+        if chosen and high and not asked.at:
             settled.append(command.model_copy(update={"position": (x, max(y, level(x, z)), z)}))
             continue
-        turned = float(command.rotation_y or 0)
+        turned = float(command.rotation_y or 0) or asked.turn
         spot = find_spot(place, kind, size, (x, z) if chosen else near,
-                         by_road=by_road, exact=chosen, yaw=turned, rng=rng)
+                         by_road=by_road and not asked.at, exact=chosen, yaw=turned, rng=rng)
         if spot is None:
             settled.append(command.model_copy(update={"position": (x, round(level(x, z), 2), z)}))
             continue

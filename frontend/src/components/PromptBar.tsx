@@ -26,14 +26,20 @@ interface Props {
   onSelect?: (ids: string[]) => void;
   /** Undo or redo up to a place in the edit history. */
   onRestore?: (cursor: number) => void;
+  /** Opens the way to another program for the sound that an answer speaks of. */
+  onFurther?: (further: NonNullable<ChatTurn["further"]>) => void;
   onClearSelection?: () => void;
+  /** Gives up on the answer that is being worked on. */
+  onStop?: () => void;
+  /** Opens the designs that a message was answered with. */
+  onDesigns?: (turn: string) => void;
 }
 
 const CHANGES = ["Add three streetlights.", "Set lighting to dusk.", "Add a farmer who walks around.", "Add a modern building 10 feet tall with white walls."];
 
-function Turn({ turn, objects, history, busy, onSelect, onRestore }: {
+function Turn({ turn, objects, history, busy, onSelect, onRestore, onDesigns, onFurther }: {
   turn: ChatTurn; objects: Set<string>; history?: EditHistory; busy: boolean;
-  onSelect?: (ids: string[]) => void; onRestore?: (cursor: number) => void;
+  onSelect?: (ids: string[]) => void; onRestore?: (cursor: number) => void; onDesigns?: (turn: string) => void; onFurther?: Props["onFurther"];
 }) {
   const step = answerStep(turn, history), by = answeredBy(turn), word = step?.undone ? "Redo" : "Undo";
   return (
@@ -46,8 +52,11 @@ function Turn({ turn, objects, history, busy, onSelect, onRestore }: {
             : <span key={index}>{part.text}</span>))}
         </p>
         {by && <span className="prompt__by" title={by.long}>{by.short}</span>}
+        {turn.designs && <Button kind="quiet" disabled={busy} aria-label={`See the designs: ${turn.message}`}
+          onClick={() => onDesigns?.(turn.id)}>See the designs</Button>}
         {step && step.cursor !== null && <Button kind="quiet" disabled={busy} aria-label={`${word}: ${turn.message}`}
           onClick={() => onRestore?.(step.cursor!)}>{word}</Button>}
+        {turn.further && <Button disabled={busy} aria-label={`Take it further: ${turn.message}`} onClick={() => onFurther?.(turn.further!)}>Take it further</Button>}
       </div>
     </div>
   );
@@ -55,7 +64,7 @@ function Turn({ turn, objects, history, busy, onSelect, onRestore }: {
 
 /** The one place to type: it makes worlds and changes them, and shows what came of it. */
 export function PromptBar({
-  project, value, selected, pending, busy, notice, onChange, onSubmit, onSelect, onRestore, onClearSelection,
+  project, value, selected, pending, busy, notice, onChange, onSubmit, onSelect, onRestore, onFurther, onClearSelection, onDesigns, onStop,
 }: Props) {
   const [talk, setTalk] = useState<"closed" | "latest" | "all">("closed");
   const [ideas, setIdeas] = useState(false);
@@ -72,6 +81,12 @@ export function PromptBar({
   const changing = project !== null;
   const ready = !busy && value.trim().length >= (changing ? 1 : 8);
   const shown = talk === "all" ? turns : talk === "latest" ? turns.slice(-1) : [];
+  // What was asked elsewhere, such as in Add, is answered here too.
+  const working = changing && pending !== null, [wasWorking, setWasWorking] = useState(false);
+  if (working !== wasWorking) {
+    setWasWorking(working);
+    if (working && talk === "closed") setTalk("latest");
+  }
 
   useEffect(() => {
     log.current?.scrollTo?.({ top: log.current.scrollHeight });
@@ -91,7 +106,6 @@ export function PromptBar({
 
   function submit() {
     if (!ready) return;
-    if (changing) setTalk((current) => (current === "all" ? "all" : "latest"));
     setIdeas(false);
     onSubmit();
   }
@@ -115,11 +129,12 @@ export function PromptBar({
       {(shown.length > 0 || pending) && (
         <div ref={log} className="prompt__talk" role="log" aria-label="Conversation">
           {shown.map((turn) => <Turn key={turn.id} turn={turn} objects={objects} history={project?.edit_history} busy={busy}
-            onSelect={onSelect} onRestore={onRestore} />)}
+            onSelect={onSelect} onRestore={onRestore} onDesigns={onDesigns} onFurther={onFurther} />)}
           {pending && (
             <div className="prompt__turn">
               <p className="prompt__you">{pending.message}</p>
-              <div className="prompt__reply"><Spinner /> {pending.progress}</div>
+              <div className="prompt__reply"><Spinner /> <span className="prompt__progress">{pending.progress}</span>
+                {onStop && <Button kind="quiet" onClick={onStop}>Stop</Button>}</div>
             </div>
           )}
         </div>

@@ -35,9 +35,10 @@ LAUNCHER = "All Floors AI.exe"
 SHORTCUT = "All Floors AI.lnk"
 SENTINEL = "backend/data/existing-project-test.txt"
 OLDER = "v0.5.0-preview.6"
-OLDER_URL = f"https://github.com/SamuelPinoP/All-Floors-AI/releases/download/{OLDER}/All-Floors-AI-Setup.exe"
+RELEASES = "https://github.com/SamuelPinoP/All-Floors-AI/releases"
+OLDER_URL = f"{RELEASES}/download/{OLDER}/All-Floors-AI-Setup.exe"
 PICTURES = ("setup-installing", "setup-running", "setup-folder", "setup-no-icon", "setup-problem",
-            "update-downloading", "update-problem", "uninstall", "uninstall-worlds")
+            "update-downloading", "uninstall", "uninstall-worlds")
 APP_KEY = "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\AllFloorsAI"
 
 PRESS_BUTTON = """
@@ -72,12 +73,23 @@ def need(condition: object, problem: str) -> None:
         raise RuntimeError(problem)
 
 
-def powershell(script: str, **values: object) -> str:
-    """Run a script that reads its values from the environment, so no path is ever quoted."""
+def powershell(script: str, *, again: bool = True, **values: object) -> str:
+    """Run a script that reads its values from the environment, so no path is ever quoted.
+
+    A rented machine is sometimes so busy that PowerShell doesn't start in a minute. A script that only looks is then
+    asked `again`, with more patience. One that does something isn't, because it may have done it already."""
     env = dict(os.environ, **{name: str(value) for name, value in values.items()})
     script = "$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Text.Encoding]::UTF8; " + script
-    result = subprocess.run(["powershell.exe", "-NoProfile", "-Command", script],
-                            env=env, capture_output=True, encoding="utf-8", check=False, timeout=60)
+    patiences = (60, 180, 300) if again else (180,)
+    for patience in patiences:
+        try:
+            result = subprocess.run(["powershell.exe", "-NoProfile", "-Command", script],
+                                    env=env, capture_output=True, encoding="utf-8", check=False, timeout=patience)
+            break
+        except subprocess.TimeoutExpired:
+            if patience == patiences[-1]:
+                raise
+            print(f"PowerShell didn't answer within {patience} s. Asking again.", flush=True)
     need(result.returncode == 0, f"PowerShell failed: {result.stderr.strip()}")
     return result.stdout.lstrip("\ufeff").strip()
 
@@ -103,7 +115,7 @@ def setup(installer: Path, *options: object, expect: int = 0) -> None:
 
 
 def press(window: str, button: str) -> None:
-    wait_for(f"The button {button!r}", lambda: powershell(PRESS_BUTTON, TEST_WINDOW=window, TEST_BUTTON=button), 60)
+    wait_for(f"The button {button!r}", lambda: powershell(PRESS_BUTTON, again=False, TEST_WINDOW=window, TEST_BUTTON=button), 60)
 
 
 def installed_app() -> dict | None:
@@ -214,12 +226,23 @@ def check_folders(installer: Path, root: Path, screenshot: Path | None, pictures
 
 
 def check_updates(installer: Path, folder: Path, root: Path) -> None:
-    """The Update button's download, from a server on this PC."""
+    """What the studio does for an update, from a server on this PC: which version is out, and its download."""
     release = root / "release"
     release.mkdir()
     shutil.copy2(installer, release / installer.name)
     checksum = release / f"{installer.name}.sha256"
-    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(release))
+
+    class Release(http.server.SimpleHTTPRequestHandler):
+        """Like GitHub, the address of the newest release leads to the one with its version."""
+
+        def do_GET(self) -> None:
+            if self.path != "/latest":
+                return super().do_GET()
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.1:{self.server.server_port}/releases/tag/v9.8.7")
+            self.end_headers()
+
+    handler = functools.partial(Release, directory=str(release))
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
 
@@ -230,6 +253,7 @@ def check_updates(installer: Path, folder: Path, root: Path) -> None:
             return result.read_text(encoding="utf-8-sig")
 
         local = f"http://127.0.0.1:{server.server_port}/"
+        need(offered(local + "latest") == "9.8.7", "The newest version was not read from where its address leads.")
         checksum.write_text(f"{'0' * 64}  {installer.name}\n", encoding="utf-8", newline="\n")
         need("damaged" in offered(local), "A download with the wrong checksum was accepted.")
         need(not (folder / ".runtime" / "updates" / installer.name).exists(), "The damaged download was kept.")
@@ -344,6 +368,33 @@ def double_click(installer: Path, folder: Path, button: str | None = None, optio
             process.kill()
 
 
+def check_self_update(folder: Path) -> None:
+    """The installed studio, opened as a person does, finds the newest version on GitHub and becomes it."""
+    with urllib.request.urlopen(f"{RELEASES}/latest", timeout=30) as page:
+        newest = page.url.rpartition("/v")[2]
+    before = app_version(folder)
+    if [int(part) for part in newest.split(".")] <= [int(part) for part in before.split("-")[0].split(".")]:
+        proved(f"Updating by itself: not tried, because {before} is newer than anything published.")
+        return
+    started = time.monotonic()
+    env = {name: value for name, value in os.environ.items() if name != "P2W_UPDATES"}
+    subprocess.Popen([str(folder / LAUNCHER)], env=env)
+
+    def became_it() -> bool:
+        try:
+            return app_version(folder) == newest and product_version(folder / LAUNCHER) == newest and studio_window(folder) != 0
+        except (OSError, ValueError, SyntaxError, subprocess.CalledProcessError):
+            return False  # Setup is putting the files in their place.
+
+    wait_for("The update by itself", became_it, 300)
+    took = time.monotonic() - started
+    app = installed_app()
+    need(app and app["DisplayVersion"] == newest, f"After the update Installed apps shows {app}.")
+    proved(f"Updating by itself: opened as {before}, it became {newest} and was open again after {took:.0f} s, without a press.")
+    end_studio(folder)
+    wait_for("Closing the studio", lambda: not studio_processes(folder), 30)
+
+
 def check_one_click(installer: Path, root: Path) -> None:
     """What a person does: open the file, once on a clean PC and once over an older version."""
     folder = Path(os.environ["LOCALAPPDATA"]) / "Programs" / "All Floors AI"
@@ -368,6 +419,7 @@ def check_one_click(installer: Path, root: Path) -> None:
         proved(f"From the studio's Update button: updated without a question after {took}.")
         end_studio(folder)
         wait_for("Closing the studio", lambda: not studio_processes(folder), 30)
+        check_self_update(folder)
         shutil.rmtree(folder)
 
         older = root / "older-setup.exe"
@@ -402,6 +454,8 @@ def check_one_click(installer: Path, root: Path) -> None:
 
 
 def run(installer: Path, screenshot: Path | None = None, pictures: Path | None = None, one_click: bool = False) -> None:
+    # What is tested is this setup file, not the version that is out.
+    os.environ["P2W_UPDATES"] = "off"
     need(os.name == "nt", "The installer smoke test requires Windows.")
     with tempfile.TemporaryDirectory(prefix="All Floors AI installer ", ignore_cleanup_errors=True) as temporary:
         root = Path(temporary)

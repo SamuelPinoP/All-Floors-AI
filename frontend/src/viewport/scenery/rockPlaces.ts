@@ -1,5 +1,7 @@
 import type { Preview } from "../../types";
 import catalog from "../models/catalog.json";
+import { shapeOf } from "../ground/shape";
+import { flowing } from "../ground/waterbeds";
 import { landsOf, type Land } from "../lands";
 import { groundHeight } from "../playWorld";
 import { hasSeaSurface, inBody } from "../water";
@@ -191,8 +193,7 @@ function scatterOn(preview: Preview, land: Land, taken: Taken, own: boolean): Ro
     if (roll(0) < rough * 0.6) add(roll(1) < 0.4 ? STONES[Math.floor(roll(2) * 2)] : broken[Math.floor(roll(2) * broken.length)], x + (roll(5) - 0.5) * 6, z + (roll(6) - 0.5) * 6, 0.3 + 1.7 * roll(3) ** 2.4, roll(4) * 6.283, 0.22);
   });
   // Stones that a river rolled along its bed and left on its banks, once for the whole world.
-  if (own) for (const river of preview.rivers ?? []) {
-    if (preview.hidden_water_ids?.includes(river.id)) continue;
+  if (own) for (const river of flowing(preview)) {
     let index = 0;
     for (let i = 1; i < river.points.length; i++) {
       const [ax, , az] = river.points[i - 1], [bx, , bz] = river.points[i], long = Math.hypot(bx - ax, bz - az) || 1, side = [-(bz - az) / long, (bx - ax) / long];
@@ -216,7 +217,7 @@ const NEAR = 12;
 
 function find(preview: Preview): Found {
   if (preview.drawn) return find(preview.drawn);
-  const parts = [preview.objects, preview.roads, preview.rivers, preview.paths, preview.water, preview.hidden_water_ids, preview.theme], known = kept.get(preview.terrain) ?? [];
+  const parts = [preview.objects, preview.roads, preview.rivers, preview.paths, preview.water, preview.hidden_water_ids, preview.theme, preview.water_features?.length ? shapeOf(preview.terrain)?.drawn : undefined], known = kept.get(preview.terrain) ?? [];
   const old = known.find((found) => found.parts.every((part, i) => part === parts[i]));
   if (old) return old;
   const rocks = scatter(preview), near = new Map<string, Rock[]>();
@@ -240,12 +241,19 @@ export const rocksOf = (preview: Preview): Rock[] => find(preview).rocks;
 /** Metres from the middle of each model, at its own size, to its furthest side. */
 export const ROCK_REACH = Object.fromEntries(Object.entries(catalog.rocks).map(([model, { size: [w, , d] }]) => [model, Math.hypot(w, d) * 0.43])) as Record<RockModel, number>;
 
-/** Whether a body of this radius would be inside a rock. */
-export function hitsRock({ x, z }: { x: number; z: number }, preview: Preview, radius = 0.38): boolean {
+/** Whether a body of this radius would be inside a rock. Feet at a height are over the rocks that are lower. */
+export const hitsRock = (point: { x: number; z: number }, preview: Preview, radius = 0.38, feet = -Infinity): boolean => rockTop(point, preview, radius) > feet;
+
+/** The share of a rock's height that feet stand at: its top is round. */
+const CROWN = 0.86;
+
+/** How high the highest rock at a spot is, or -Infinity where there is none. */
+export function rockTop({ x, z }: { x: number; z: number }, preview: Preview, radius = 0.1): number {
+  let top = -Infinity;
   for (const rock of find(preview).near.get(`${Math.floor(x / NEAR)},${Math.floor(z / NEAR)}`) ?? []) {
-    const [w, , d] = catalog.rocks[rock.model].size, dx = x - rock.x, dz = z - rock.z, cos = Math.cos(rock.turn), sin = Math.sin(rock.turn);
+    const [w, h, d] = catalog.rocks[rock.model].size, dx = x - rock.x, dz = z - rock.z, cos = Math.cos(rock.turn), sin = Math.sin(rock.turn);
     const u = (cos * dx - sin * dz) / (w * rock.size * 0.43 + radius), v = (sin * dx + cos * dz) / (d * rock.size * 0.43 + radius);
-    if (u * u + v * v < 1) return true;
+    if (u * u + v * v < 1) top = Math.max(top, rock.y + h * rock.size * CROWN);
   }
-  return false;
+  return top;
 }

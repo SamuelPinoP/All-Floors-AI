@@ -21,11 +21,13 @@ export interface Studio {
   history: (step: -1 | 1) => void;
   tool: (tool: Tool) => void;
   details: (tab: DetailsTab) => void;
-  look: (side: Side | "world") => void;
+  look: (side: Side | "first" | "world") => void;
   sky: (settings: (typeof SKIES)[number]["settings"]) => void;
   add: (item: Addable) => void;
   pick: (id: string) => void;
   showAll: () => void;
+  /** The settings of the grass, as after a click on it. */
+  grass: () => void;
   /** What can be done with what is selected, as in its menu. */
   selection: Array<{ label: string; keys?: string; disabled?: boolean; run: () => void }>;
 }
@@ -35,6 +37,7 @@ const TOOLS: Array<[Tool, string, string]> = [
   ["objects", "Objects", "list outliner scene search hide rename"], ["library", "Add", "library assets new place insert import model"],
   ["sky", "Sky", "light weather time day night fog clouds rain sun atmosphere wind"], ["water", "Water", "river lake sea waterfall ocean stream"],
   ["plants", "Plants", "trees forest brush paint shrubs grass foliage"], ["ground", "Ground", "terrain surface material sand gravel texture"],
+  ["sound", "Sound", "volume loud quiet mute steps footsteps music piece audio noise"],
 ];
 const DETAILS: Record<DetailsTab, string> = {
   world: "about seed", terrain: "map erosion heightmap", steps: "plan rebuild", checks: "validation problems", history: "changes undo",
@@ -53,7 +56,9 @@ export function findables(studio: Studio): Findable[] {
     !busy && history && history.cursor > 0 && { name: "Undo", kind: "World", keys: KEYS.undo, words: "back", run: () => studio.history(-1) },
     !busy && history && history.cursor < history.entries.length && { name: "Redo", kind: "World", keys: KEYS.redo, words: "forward", run: () => studio.history(1) },
     ...TOOLS.map(([tool, label, words]) => ({ name: label, kind: "Panel", words, run: () => studio.tool(tool) })),
-    { name: "Frame the world", kind: "View", words: "camera reset home whole", run: () => studio.look("world") },
+    { name: "Grass", kind: "Panel", words: "lawn meadow color colour flowers dry tall brush paint", run: studio.grass },
+    { name: "Whole world", kind: "View", keys: KEYS.world, words: "camera map overview outside geography mountains names heights", run: () => studio.look("world") },
+    { name: "Back to the first view", kind: "View", words: "camera reset home frame", run: () => studio.look("first") },
     { name: "Look from above", kind: "View", words: "camera top map", run: () => studio.look("above") },
     { name: "Look from the front", kind: "View", words: "camera", run: () => studio.look("front") },
     { name: "Look from the back", kind: "View", words: "camera behind", run: () => studio.look("back") },

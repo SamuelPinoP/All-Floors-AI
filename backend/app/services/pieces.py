@@ -6,6 +6,7 @@ from typing import Any
 
 from app.engines.asset_mesh import build_asset_mesh
 from app.engines.assets import ASSET_ARCHETYPES, ASSET_ENGINE
+from app.engines.creatures import KINDS, made
 from app.services.parts import behaviour
 
 # id: (kind, name, size in metres, colour, second colour, what it does, what it says)
@@ -23,10 +24,11 @@ _READY: dict[str, tuple[str, str, tuple[float, float, float], str, str, str, str
     "barrel": ("barrel", "Barrel", (0.66, 0.95, 0.66), "#8f6238", "#4b525a", "loose", None),
     "ball": ("ball", "Ball", (0.7, 0.7, 0.7), "#d8492f", "#f3ead8", "loose", None),
     "stone_golem": ("golem", "Stone golem", (3.42, 3.6, 1.59), "#8d9196", "#ff8a3c", "enemy", None),
+    "wraith": ("wraith", "Wraith", (1.5, 2.75, 1.4), "#3b4048", "#8fe6ff", "enemy", None),
 }
 # How each kind behaves when nobody says otherwise.
 USUAL = {"door": "door", "coin": "pick_up", "button": "button", "flag": "finish", "signpost": "speaks",
-         "ball": "loose", "barrel": "loose", "golem": "enemy"}
+         "ball": "loose", "barrel": "loose", "golem": "enemy", "wraith": "enemy", "creature": "enemy"}
 SIZES = {kind: size for kind, _, size, *_ in _READY.values()}
 
 
@@ -48,4 +50,26 @@ def _entry(name: str) -> dict[str, Any]:
     }
 
 
-PIECES: dict[str, dict[str, Any]] = {entry["id"]: entry for entry in map(_entry, _READY)}
+def creature_recipe(look: dict[str, Any], color: str | None = None) -> dict[str, Any]:
+    """The recipe of a creature, as `decorate_assets` writes it."""
+    chosen, materials = made(look, color)
+    title, group, category = ASSET_ARCHETYPES["creature"]
+    recipe = {
+        "engine": ASSET_ENGINE, "archetype": "creature", "label": title, "group": group, "category": category,
+        "variant": 0, "params": {"seed": 0, "detail_version": 3} | chosen, "materials": materials, "triangles": 0,
+    }
+    recipe["triangles"] = len(build_asset_mesh(recipe, KINDS[chosen["kind"]].size).triangles)
+    return recipe
+
+
+def _creature(name: str) -> dict[str, Any]:
+    kind = KINDS[name]
+    return {
+        "id": f"piece_{name}", "label": kind.name, "source": "Built into the studio", "license": "Project generated",
+        "kind": "prop", "prop_kind": "creature", "category": "Creatures", "size": list(kind.size),
+        "recipe": creature_recipe({"kind": name}), "parts": {"foe": kind.foe},
+    }
+
+
+PIECES: dict[str, dict[str, Any]] = {
+    entry["id"]: entry for entry in (*map(_entry, _READY), *map(_creature, KINDS))}

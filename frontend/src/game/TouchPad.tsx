@@ -4,9 +4,9 @@ import { Button } from "../ui/Button";
 const REACH = 52;
 
 /** Walking and jumping for a touch screen. Dragging anywhere else looks around. */
-export function TouchPad({ canUse, onSteer, onJump, onUse, onMenu }: {
-  canUse: boolean; onSteer: (forward: number, right: number, run: boolean) => void;
-  onJump: () => void; onUse: () => void; onMenu: () => void;
+export function TouchPad({ canUse, swims, onSteer, onJump, onDive, onUse, onMenu }: {
+  canUse: boolean; swims: boolean; onSteer: (forward: number, right: number, run: boolean) => void;
+  onJump: () => void; onDive: (on: boolean) => void; onUse: () => void; onMenu: () => void;
 }) {
   const [knob, setKnob] = useState<[number, number]>([0, 0]);
   const finger = useRef<{ id: number; x: number; y: number } | null>(null);
@@ -39,6 +39,7 @@ export function TouchPad({ canUse, onSteer, onJump, onUse, onMenu }: {
       </div>
       <div className="game__acts">
         {canUse && <Button large kind="main" onClick={onUse}>Use</Button>}
+        {swims && <Button large onPointerDown={() => onDive(true)} onPointerUp={() => onDive(false)} onPointerCancel={() => onDive(false)} onPointerLeave={() => onDive(false)}>Dive</Button>}
         <Button large className="game__jump" onPointerDown={onJump}>Jump</Button>
       </div>
     </div>

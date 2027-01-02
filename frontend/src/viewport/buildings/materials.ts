@@ -142,7 +142,32 @@ function wallMaterial(textures: SurfaceTextures, room: Record<string, THREE.IUni
       varying vec3 vPaint;
       flat varying float vWall;
       const float WALL_METRES[${WALLS.length}] = float[](${WALL_METRES.map((value) => value.toFixed(2)).join(", ")});
-      vec4 wallShaped;`).replace("#include <map_fragment>", `
+      vec4 wallShaped;
+      float wallDice(vec2 at) { return fract(sin(dot(at, vec2(127.1, 311.7))) * 43758.5453); }
+      // Dark runs that rain leaves: each starts at a height of its own, as under a sill or a joint, and thins out on its way down.
+      float wallRain(vec2 at) {
+        float runs = 0.0;
+        for (int i = 0; i < 2; i++) {
+          vec2 lane = at / vec2(i == 0 ? 0.37 : 0.13, i == 0 ? 5.7 : 3.1) + float(i) * 7.3, own = floor(lane), share = fract(lane);
+          float dice = wallDice(own), begins = 0.45 + 0.55 * fract(dice * 17.3), falls = (begins - share.y) / (0.16 + 0.34 * fract(dice * 41.7));
+          float wide = smoothstep(0.5, 0.06, abs(share.x - 0.5) * (1.0 + falls * 0.7));
+          runs += step(i == 0 ? 0.52 : 0.68, dice) * wide * smoothstep(0.0, 0.05, falls) * (1.0 - smoothstep(0.15, 1.0, falls)) * (i == 0 ? 0.7 : 1.0);
+        }
+        return min(1.0, runs);
+      }
+      // Hairline cracks in plaster: the borders between its cells, in some places only and only close by.
+      float wallCrack(vec2 at, float patches, float dot2) {
+        float close2 = 1.0 - smoothstep(0.004, 0.014, dot2), here = smoothstep(0.015, 0.06, patches) * close2;
+        if (here <= 0.0) return 0.0;
+        vec2 cell = at / 0.95, own = floor(cell), share = fract(cell);
+        float first = 9.0, second = 9.0;
+        for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+          vec2 spot = vec2(x, y), to = spot + vec2(wallDice(own + spot), wallDice(own + spot + 37.0)) - share;
+          float away = dot(to, to);
+          if (away < first) { second = first; first = away; } else second = min(second, away);
+        }
+        return here * (1.0 - smoothstep(0.0, 0.012 + dot2 * 1.5, sqrt(second) - sqrt(first)));
+      }`).replace("#include <map_fragment>", `
       int wall = int(vWall + 0.5);
       vec3 wallAt = vec3(vWallAt / WALL_METRES[wall], vWall);
       vec4 wallTone = texture(wallColour, wallAt);
@@ -151,12 +176,18 @@ function wallMaterial(textures: SurfaceTextures, room: Record<string, THREE.IUni
       // Joints keep the colour of mortar, whatever the bricks and stones are painted.
       if (wall == 2 || wall == 4) tint = mix(mix(vec3(0.50, 0.47, 0.42), vPaint, 0.25), vPaint, smoothstep(0.08, 0.28, wallTone.a));
       diffuseColor.rgb = tint * wallTone.rgb;
+      // How much of the wall one dot of the picture covers. Worked out here, because every dot has to take part in it.
+      float wallDot = max(length(dFdx(vWallAt)), length(dFdy(vWallAt)));
       if (wall >= 1 && wall <= 5${room ? " && false" : ""}) {
         // Weather: uneven patches, and splashes of soil along the foot of the wall.
         float patches = texture(wallColour, vec3(vWallAt * 0.043, 1.0)).r + texture(wallColour, vec3(vWallAt * vec2(0.17, 0.05) + 0.3, 1.0)).r - 1.92;
-        diffuseColor.rgb *= 1.0 + patches * 1.1;
-        float foot = smoothstep(1.1, 0.0, vWallAt.y + patches * 3.0);
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.66, 0.61, 0.54), foot * 0.6);
+        diffuseColor.rgb *= 1.0 + patches * 1.5;
+        float rough = texture(wallColour, vec3(vWallAt * 0.31 + 0.6, 1.0)).r - 0.96, foot = smoothstep(1.0, 0.0, vWallAt.y + patches * 3.0 + rough * 2.0);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.62, 0.56, 0.47), foot * 0.75);
+        // Where it stays damp, just over the ground, something green settles here and there.
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.52, 0.62, 0.36), smoothstep(0.42, 0.04, vWallAt.y + rough * 1.5) * smoothstep(-0.02, 0.05, patches) * 0.7);
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.66, 0.63, 0.58), wallRain(vWallAt + vec2(rough * 0.5, 0.0)) * (wall == 2 || wall == 4 ? 0.35 : 0.62));
+        if (wall == 1) diffuseColor.rgb *= 1.0 - 0.5 * wallCrack(vWallAt + (vec2(texture(wallColour, vec3(vWallAt * 0.83, 1.0)).r, texture(wallColour, vec3(vWallAt.yx * 0.71 + 0.4, 1.0)).r) - 0.96) * 2.2, patches + rough, wallDot);
       }
       diffuseColor.rgb *= mix(1.0, wallShaped.a, 0.7);`)
       .replace("#include <roughnessmap_fragment>", "float roughnessFactor = wallShaped.b;")
@@ -207,7 +238,7 @@ export function createBuildingMaterials(textures: SurfaceTextures): BuildingMate
       totalEmissiveRadiance = room(vPane, vRoom.xyz, vec3(dot(wayIn, across), wayIn.y, facing), vRoom.w)
         * mix(vec3(0.92, 0.95, 0.94), vCoat.rgb, vCoat.a * 0.8) * (1.0 - mirror);`)
       .replace("#include <lights_physical_fragment>", `#include <lights_physical_fragment>
-      material.specularColor = mix(vec3(0.07), vCoat.rgb * 0.62, vCoat.a);`);
+      material.specularColor = material.specularColorBlended = mix(vec3(0.07), vCoat.rgb * 0.62, vCoat.a);`);
   };
   panes.customProgramCacheKey = () => "building-panes";
 

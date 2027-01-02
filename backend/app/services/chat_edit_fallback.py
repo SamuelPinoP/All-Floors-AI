@@ -7,7 +7,11 @@ from typing import Any
 
 from app.engines.blockout import PROP_DIMS, TREES
 from app.services.atmosphere import BUILTIN_PRESETS
-from app.services.play_words import does_wanted, loose_wanted, named, piece, pieces_wanted, stack_wanted
+from app.services.music import music_wanted
+from app.services.sound_mix import sound_wanted
+from app.services.swimming import swimming_wanted
+from app.services.enemy_words import Wanted, changed, enemy_added, enemy_wanted
+from app.services.play_words import ally_wanted, does_wanted, loose_wanted, named, piece, pieces_wanted, stack_wanted
 from app.services.scene_edits import MAX_SELECTED_OBJECTS, PLAIN_COLOR, SceneEditBatch
 from app.units import UnitParseError, parse_footprint
 
@@ -128,6 +132,47 @@ def _target_object(
     return matches[0] if len(matches) == 1 else None
 
 
+def _enemies(wanted: Wanted, objects: list[dict[str, Any]], selected_object_id: str | None) -> SceneEditBatch | None:
+    """Makes enemies of some objects, changes those that are, or lets them be. None when it's about something else."""
+    one = _target_object(wanted.target, objects, selected_object_id)
+    chosen = [one] if one else named(wanted.target, objects)
+    parts = {obj["id"]: obj.get("parts") or {} for obj in chosen}
+    # "Make the crate fly" is about an enemy only where the crate is one. Words that weren't understood go to the AI.
+    if not chosen or len(chosen) > MAX_SELECTED_OBJECTS or wanted.left or (
+            not wanted.becomes and not all("foe" in each for each in parts.values())):
+        return None
+    also = wanted.becomes is False and wanted.also
+    commands = []
+    for each, now in parts.items():
+        # Nobody is an enemy and a friend, and what comes for the player isn't a door or something to pick up as well.
+        rest = {name: part for name, part in now.items() if name not in ("foe", "ally", "motion", "body", "item")} \
+            if wanted.becomes else {name: part for name, part in now.items() if name != "foe"}
+        if wanted.becomes is not None:
+            rest["foe"] = changed(now.get("foe") or {}, wanted.change, also=also)
+        if wanted.change or wanted.becomes is not False:
+            commands.append({"type": "set_parts", "object_ids": [each], "parts": rest or None})
+        if wanted.glow:
+            commands.append({"type": "update_object", "object_id": each, "glow": wanted.glow})
+    return SceneEditBatch.model_validate({"commands": commands})
+
+
+def _added(plain: str, how: str) -> SceneEditBatch | None:
+    """New enemies: what the sentence adds without them being any, and how they attack. None when that isn't known."""
+    wanted, things = pieces_wanted(plain), _ADD_THINGS.fullmatch(plain)
+    if wanted:
+        name, count, _ = wanted
+        entry = piece(name)
+        add = {"type": "add_object", "kind": entry["prop_kind"], "label": entry["label"], "size": entry["size"],
+               "color": entry["recipe"]["materials"]["body"], "position": NOWHERE}
+        commands = [add] * count
+    elif batch := _add_things(things) if things else None:
+        commands = [command.model_dump(mode="json", exclude_none=True) for command in batch.commands]
+    else:
+        return None
+    return SceneEditBatch.model_validate({"commands": [
+        command | {"behaviour": "enemy", "text": how[:240]} for command in commands]})
+
+
 def _in_play(
     text: str, project: dict[str, Any], objects: list[dict[str, Any]], selected_object_id: str | None
 ) -> SceneEditBatch | None:
@@ -152,6 +197,18 @@ def _in_play(
                 "color": entry["recipe"]["materials"]["body"], "text": said, "position": NOWHERE}] * count})
         return SceneEditBatch.model_validate({"commands": [
             {"type": "add_asset_instance", "asset_id": f"piece_{name}", "position": NOWHERE}] * count})
+    if (enemy := enemy_wanted(text)) and (made := _enemies(enemy, objects, selected_object_id)):
+        return made
+    if added := enemy_added(text):
+        return _added(*added)
+    if side := ally_wanted(text):
+        who = _target_object(side[0], objects, selected_object_id)
+        if who and who.get("kind") == "person":
+            parts = {name: part for name, part in (who.get("parts") or {}).items() if name != "ally"}
+            if side[1]:
+                parts["ally"] = {**((who.get("parts") or {}).get("ally") or {}), "stays": side[1]}
+            return SceneEditBatch.model_validate({"commands": [
+                {"type": "set_parts", "object_ids": [who["id"]], "parts": parts or None}]})
     does = does_wanted(text)
     if not does:
         return None
@@ -167,14 +224,30 @@ def _in_play(
     }]})
 
 
+def sound_edit(message: str) -> SceneEditBatch | None:
+    """What a sentence asks of the sounds, the music and how people swim, or None when it isn't about them."""
+    text = message.strip().rstrip(" .!?")
+    change = swimming_wanted(text) or sound_wanted(text)
+    if change is None and (music := music_wanted(text)):
+        change = {"type": "set_music", "piece": music[0]}
+    return SceneEditBatch.model_validate({"commands": [change]}) if change else None
+
+
 def deterministic_edit(
     message: str,
     project: dict[str, Any],
     selected_object_id: str | None,
+    *,
+    sure: bool = False,
 ) -> SceneEditBatch | None:
-    """Recognize a small, unambiguous set of edit phrases; return None rather than guess."""
+    """Recognize a small, unambiguous set of edit phrases; return None rather than guess.
+
+    ``sure`` leaves out the ones that may have more in them than was read. The local AI reads those."""
     text = message.strip().rstrip(" .!?")
     objects = _scene_objects(project)
+
+    if heard := sound_edit(message):
+        return heard
 
     preset = re.fullmatch(r"(?:please\s+)?(?:apply|use|load)\s+(?:the\s+)?(.+?)(?:\s+preset)?", text, re.I)
     if preset:
@@ -215,6 +288,8 @@ def deterministic_edit(
     in_play = _in_play(text, project, objects, selected_object_id)
     if in_play:
         return in_play
+    if sure:
+        return None
 
     add = _ADD_BUILDING.search(text)
     if add:

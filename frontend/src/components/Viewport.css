@@ -13,6 +13,13 @@
 .viewport__canvas > canvas {
   width: 100%;
   height: 100%;
+  transition: filter 160ms;
+}
+
+/* The world waits for an AI. An answer that comes at once doesn't make it flicker. */
+.viewport__canvas[data-still="true"] > canvas {
+  filter: brightness(0.62) saturate(0.7);
+  transition: filter 400ms 350ms;
 }
 
 .viewport__canvas:focus-visible {

@@ -242,7 +242,6 @@ def phone(camera: Camera) -> None:
         camera.shot(page, "screen-phone")
 
 
-# In this order the slow ones, which open play mode, spread over the parts.
 SHOTS: dict[str, tuple[tuple[str, ...], Callable[[Camera], None]]] = {
     **{name: ((f"{name}-edit", f"{name}-play"), lambda camera, name=name: world(camera, name)) for name in WORLDS},
     "studio": (("screen-studio", "screen-objects", "screen-selected", "screen-building", "screen-menu",
@@ -251,6 +250,9 @@ SHOTS: dict[str, tuple[tuple[str, ...], Callable[[Camera], None]]] = {
     "new-world": (("screen-new-world",), new_world),
     "phone": (("screen-phone",), phone),
 }
+# In this order each of three parts takes about 16 minutes: the studio's own screens take as long as four worlds.
+SHOTS = {name: SHOTS[name] for name in (
+    "canyon", "alpine", "studio", "neon", "village", "phone", "coastal", "play", "new-world", "island")}
 
 
 def compare(page: Page, before: Path, after: Path) -> float:

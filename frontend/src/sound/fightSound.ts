@@ -1,10 +1,15 @@
 import type { Happening } from "../engine/fight";
 import { sideOf, type Ear } from "./hearing";
-import type { Shot } from "./recordings";
+import type { FoeVoice } from "../engine/parts";
+import { chance } from "../engine/spells";
+import type { Shot, THROATS } from "./recordings";
 import type { WorldSound } from "./worldSound";
 
 /** Metres at which something is half as loud as close by. What isn't here carries 18. */
-const CARRIES: Partial<Record<Shot, number>> = { "ice-burst": 30, "fire-hit": 32, "bolt-hit": 60, "golem-slam": 32, "golem-roar": 34, "golem-fall": 28, "golem-step": 15 };
+const CARRIES: Partial<Record<Shot, number>> = { "ice-burst": 30, "fire-hit": 32, "bolt-hit": 60, "golem-slam": 32, "golem-roar": 34, "golem-fall": 28, "golem-step": 15, "beast-call": 30, "wood-call": 30, "bird-call": 30, "arrow-hit": 10 };
+/** How tall one is that sounds as it was recorded, in metres. */
+const TALL: Record<(typeof THROATS)[number], number> = { beast: 1.5, hiss: 0.9, dead: 1.8, slime: 1.2, metal: 1.95, wood: 4.2, bird: 1 };
+const isThroat = (voice: FoeVoice): voice is keyof typeof TALL => voice in TALL;
 /** This many of a kind in one frame are enough for an ear. */
 const AT_ONCE = 3;
 
@@ -18,43 +23,85 @@ export class FightSound {
   /** What happened in one frame, heard from where the player is. */
   hear(happened: readonly Happening[], thuds: readonly Thud[], ear: Pick<Ear, "x" | "z" | "yaw">) {
     const count = new Map<Shot, number>();
+    /** How loud and how high the spell is that is heard now. */
+    let voice = { loud: 1, pitch: 1 };
     const at = (name: Shot, x: number, z: number, loud: number, pitch = 1) => {
-      const before = count.get(name) ?? 0, away = Math.hypot(x - ear.x, z - ear.z), heard = loud / (1 + (away / (CARRIES[name] ?? 18)) ** 2);
+      const before = count.get(name) ?? 0, away = Math.hypot(x - ear.x, z - ear.z), heard = loud * voice.loud / (1 + (away / (CARRIES[name] ?? 18)) ** 2);
       if (before >= AT_ONCE || heard < 0.02) return;
       count.set(name, before + 1);
-      this.sound.play(name, heard, sideOf(x, z, ear), pitch);
+      this.sound.play(name, heard, sideOf(x, z, ear), pitch * voice.pitch);
     };
     for (const event of happened) {
+      voice = "cast" in event && event.cast.spell.look || { loud: 1, pitch: 1 };
       if ("bolt" in event) {
         const { bolt, cast: { bolts, spell } } = event, [x, , z] = bolt.at;
         // Many small ones share the room that a single large one would take, and each has a voice of its own.
         const share = 1 / Math.max(1, bolts.length / 4) ** 0.62, own = 0.9 + bolt.seed * 0.22, { element } = spell;
         if (element === "dark") continue;
+        // An old hull groans as it comes, and everything breaks where it hits.
+        if (element === "ghost") {
+          if (event.what === "forms") at("ice-frost", x, z, 1, 0.42);
+          else if (event.what === "leaves") { at("golem-swing", x, z, 1, 0.55); at("golem-roar", x, z, 0.5, 0.5); }
+          else { at("golem-slam", x, z, 1.2, 0.8); at("ice-burst", x, z, 1, 0.6); }
+          continue;
+        }
+        // It grinds as it comes out of the ground, and cracks where it breaks.
+        if (element === "stone") {
+          if (event.what === "forms") { at("golem-step", x, z, 1.1 * share, 0.7 * own); at("knock-stone", x, z, 0.5 * share, 0.6 * own); }
+          else if (event.what === "leaves") at("golem-swing", x, z, 0.8 * share, 1.15 * own);
+          else { at("golem-slam", x, z, 1.1 * share, 1.35 * own); at("knock-stone", x, z, 0.9 * share, 0.8 * own); }
+          continue;
+        }
         if (element === "lightning") { if (event.what === "lands") at("bolt-hit", x, z, 1.15 * share, own); }
         else if (event.what === "forms") at(`${element}-form`, x, z, 0.85 * share, element === "ice" ? own * 1.35 : own);
         else if (event.what === "leaves") at(`${element}-fly`, x, z, 0.95 * share, own * 1.25);
         else at(`${element}-hit`, x, z, 1.1 * share, own);
       } else if ("cast" in event) {
         const { cast: { bolts, goal, spell: { element } } } = event, much = Math.min(1.1, 0.5 + bolts.length / 34);
-        if (element === "dark") { if (event.what === "cast") this.sound.play("ice-frost", 0.6, 0, 0.55); }
-        else if (event.what === "cast") { if (element === "ice") this.sound.play("ice-frost", 0.55, 0, 1.2); else if (element === "lightning") at("bolt-charge", goal[0], goal[2], 0.9); }
+        if (element === "ghost") continue;
+        if (element === "dark") { if (event.what === "cast") this.sound.play("ice-frost", 0.6 * voice.loud, 0, 0.55 * voice.pitch); }
+        else if (event.what === "cast") { if (element === "ice") this.sound.play("ice-frost", 0.55 * voice.loud, 0, 1.2 * voice.pitch); else if (element === "lightning") at("bolt-charge", goal[0], goal[2], 0.9); }
+        else if (element === "stone") at("golem-fall", goal[0], goal[2], 0.55 * much, 1.3);
         else if (element === "ice") at("ice-burst", goal[0], goal[2], much, bolts.length < 6 ? 1.25 : 1);
         else if (element === "fire" && bolts.length > 1) at("fire-hit", goal[0], goal[2], 0.9, 0.72);
+      } else if (event.what === "touches") {
+        // Light things ring, and what moves somebody rushes.
+        const { x, z } = event.who ?? ear;
+        if (event.effect === "heal") { at("ice-form", x, z, 0.5, 1.9); at("ice-form", x, z, 0.35, 2.4); }
+        else if (event.effect === "shield") at("ice-frost", x, z, 0.7, 1.5);
+        else if (event.effect === "sleep") at("ice-form", x, z, 0.5, 0.55);
+        else if (event.effect === "push" || event.effect === "pull") at("golem-swing", x, z, 0.7, event.effect === "push" ? 1.2 : 0.75);
       } else if ("foe" in event) {
-        const { x, z, tall } = event.foe, size = Math.min(1.5, Math.max(0.65, 3.6 / tall));
+        const { x, z, tall } = event.foe, own = event.foe.pitch ?? 1, size = Math.min(1.5, Math.max(0.65, 3.6 / tall)) * own;
         if (event.what === "freezes") at("ice-frost", x, z, 0.9);
         else if (event.what === "thaws") at("ice-break", x, z, 0.9);
         else if (event.what === "burns") at("fire-burn", x, z, 0.9);
         else if (event.what === "stuns") at("bolt-charge", x, z, 0.7, 1.15);
         else if (event.what === "blinds") at("ice-frost", x, z, 0.7, 0.5);
+        else if (event.foe.voice === "none") continue;
+        else if (isThroat(event.foe.voice)) {
+          // The voice of a creature. The larger it is, the deeper.
+          const throat = event.foe.voice, deep = Math.min(1.45, Math.max(0.5, (TALL[throat] / tall) ** 0.45)) * own * (0.94 + 0.12 * chance(x, z + event.foe.attacked));
+          if (event.what === "notices" || event.what === "sees") at(`${throat}-call`, x, z, event.what === "sees" ? 0.7 : 1, deep);
+          else if (event.what === "swings") at(`${throat}-bite`, x, z, 0.85, deep);
+          else if (event.what === "falls") at(`${throat}-fall`, x, z, 1, deep);
+          else at("knock-soft", x, z, Math.min(1, 0.35 + tall * 0.2), deep);
+        }
         else if (event.what === "sees") at("golem-roar", x, z, 0.6, size * 1.1);
-        else at(({ notices: "golem-roar", swings: "golem-swing", slams: "golem-slam", falls: "golem-fall" } as const)[event.what], x, z, event.what === "swings" ? 0.8 : 1, size);
+        else if (event.foe.voice === "glass" && event.what !== "slams") {
+          // Nothing of a wraith is heavy. It rings like cold glass far away, and its cloak rushes.
+          at(event.what === "falls" ? "ice-burst" : "ice-form", x, z, event.what === "swings" ? 0.5 : 0.9, (event.what === "falls" ? 0.55 : 0.42) * own);
+          if (event.what !== "notices") at("golem-swing", x, z, 0.5, 0.8 * own);
+        } else at(({ notices: "golem-roar", swings: "golem-swing", slams: "golem-slam", falls: "golem-fall" } as const)[event.what], x, z, event.what === "swings" ? 0.8 : 1, size);
       } else if ("field" in event) {
         // Panes ring as they rise, one after the other along the line, and all break at the end.
         const { field: { x, z, ahead, shape } } = event;
         for (const far of [2, shape.long * 0.4]) at(event.what === "opens" ? "ice-form" : "ice-burst", x + ahead.x * far, z + ahead.z * far, 0.9, event.what === "opens" ? 0.5 : 0.62);
-      } else if (event.what === "hurt") this.sound.play("hurt", 0.9);
+      } else if ("stone" in event && event.stone.arrow) at(event.what === "flies" ? "arrow-fly" : "arrow-hit", event.stone.at[0], event.stone.at[2], 0.9, 0.9 + event.stone.seed * 0.25);
+      else if ("stone" in event) at("golem-slam", event.stone.at[0], event.stone.at[2], 0.6, 1.5);
+      else if (event.what === "hurt") this.sound.play("hurt", 0.9);
     }
+    voice = { loud: 1, pitch: 1 };
     for (const { at: spot, hard } of thuds) at("golem-step", spot.x, spot.z, Math.min(1, 0.3 + hard * 1.2));
   }
 }

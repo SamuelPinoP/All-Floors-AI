@@ -3,6 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PersonLook, Preview, SceneObject } from "../../types";
 import { EXPLORER } from "../character/look";
 import { surprise } from "../../lib/people";
+import { LIES } from "../../engine/fight";
+import { Foe } from "../../engine/foes";
+import { Ally } from "../../engine/allies";
 import { Crowd } from "./crowd";
 import { Ground } from "./ground";
 import { library } from "./people.testing";
@@ -42,6 +45,74 @@ describe("crowd", () => {
     expect(crowd.targets[0].parent!.position.x).toBe(1);
   });
 
+  it("puts whoever fights at the player's side where the fight says, and back home afterwards", async () => {
+    const mara = somebody("mara", { parts: { ally: {} } }), ally = new Ally({}, mara), eye = new THREE.Vector3(0, 1.6, 0), at = () => crowd.targets[0].parent!;
+    crowd.show([mara], () => 0.5);
+    await crowd.ready();
+    crowd.play(() => new Ground(LAWN as unknown as Preview));
+    crowd.side([ally]);
+    Object.assign(ally, { x: -4, z: 1, turn: 2, pace: 1.9, doing: "walk" });
+    crowd.update(0.05, eye, eye);
+    expect([at().position.x, at().position.y, at().position.z, at().rotation.y]).toEqual([-4, 0.5, 1, 2]);
+    // A blow moves the arms, and whoever is down sits on the ground.
+    const hips = () => bodies()[0].skeleton.bones.find(({ name }) => /hips/i.test(name))!.position.y;
+    ally.pace = 0;
+    ally.begin("beaten");
+    const stood = hips();
+    for (let i = 0; i < 60; i++) crowd.update(0.05, eye, eye);
+    expect(hips()).toBeLessThan(stood * 0.5);
+    crowd.side(null);
+    crowd.play(null);
+    expect([at().position.x, at().position.z]).toEqual([2, 3]);
+  });
+
+  it("puts an enemy where the fight has them, lets them strike and lets them sink away", async () => {
+    const mara = somebody("mara", { position: [2, 0, 3] }), foe = new Foe({ moves: "float", attacks: [{ how: "cast" }] }, mara), eye = new THREE.Vector3(0, 1.6, 0), at = () => crowd.targets[0].parent!;
+    crowd.show([mara], () => 0.5);
+    await crowd.ready();
+    crowd.play(() => new Ground(LAWN as unknown as Preview));
+    crowd.side([foe]);
+    Object.assign(foe, { x: -4, z: 1, turn: 2, pace: 1.9, doing: "walk" });
+    crowd.update(0.05, eye, eye);
+    expect([at().position.x, at().position.y, at().position.z, at().rotation.y]).toEqual([-4, 0.85, 1, 2]);
+    foe.pace = 0;
+    foe.begin("strike");
+    for (let i = 0; i < 40; i++) { foe.since += 0.05; crowd.update(0.05, eye, eye); }
+    expect(bodies()[0].skeleton.bones.every(({ quaternion }) => quaternion.toArray().every(Number.isFinite))).toBe(true);
+    foe.begin("beaten");
+    foe.since = LIES - 1;
+    crowd.update(0.05, eye, eye);
+    expect(at().visible).toBe(true);
+    foe.since = LIES;
+    crowd.update(0.05, eye, eye);
+    expect(at().visible).toBe(false);
+    // Afterwards everybody is back.
+    crowd.side(null);
+    expect(at().visible).toBe(true);
+    crowd.play(null);
+  });
+
+  it("shows somebody who isn't in the world, facing forward with their feet on the ground", async () => {
+    const model = await crowd.alone(somebody("design", { size: [0.55, 1.8, 0.4] })), box = new THREE.Box3(), eyes = new THREE.Box3();
+    model.updateMatrixWorld(true);
+    model.traverse((part) => {
+      if (!(part instanceof THREE.SkinnedMesh)) return;
+      part.skeleton.update();
+      // Measured where the skeleton has put them, not where they were modelled.
+      const around = new THREE.Box3().setFromObject(part, true);
+      box.union(around);
+      if ((part.material as THREE.Material).name.startsWith("eyes")) eyes.union(around);
+    });
+    expect(box.isEmpty()).toBe(false);
+    expect(crowd.has("design")).toBe(false);
+    expect(box.min.y).toBeCloseTo(0, 1);
+    expect(box.max.y).toBeGreaterThan(1.7);
+    expect(box.max.y).toBeLessThan(1.95);
+    // Objects face +z, and so does whoever looks at them from the front.
+    expect(eyes.max.z).toBeGreaterThan(0.03);
+    expect(eyes.min.y / box.max.y).toBeGreaterThan(0.88);
+  });
+
   it("dresses someone in full only while they are close", async () => {
     crowd.show([somebody("a")], () => 0);
     await crowd.ready();
@@ -69,15 +140,13 @@ describe("crowd", () => {
     expect(has((r, g, b) => g > 0.4 && r < 0.01 && b < 0.01)).toBe(false);
   });
 
-  it("stands someone still for an export, life-sized, with their feet on the ground and their pictures", async () => {
-    crowd.show([somebody("a", { size: [0.38, 1.2, 0.26], person: { ...LOOK, age: "child" } }), somebody("b")], () => 0);
-    const people = await crowd.still("middle", "a"), box = new THREE.Box3();
-    expect([...people.keys()]).toEqual(["a"]);
-    for (const { geometry } of people.get("a")!) box.union(new THREE.Box3().setFromBufferAttribute(geometry.attributes.position as THREE.BufferAttribute));
-    expect(box.min.y).toBeCloseTo(0, 1);
-    expect(box.max.y).toBeGreaterThan(1.15);
-    expect(box.max.y).toBeLessThan(1.3);
-    expect(people.get("a")!.every(({ geometry }) => !geometry.attributes.skinIndex)).toBe(true);
+  it("has bodies ready for an export with their pictures and skins, of one or of everybody", async () => {
+    crowd.show([somebody("a", { position: [500, 0, 0] }), somebody("b")], () => 0);
+    const one = await crowd.outfits("middle", "a");
+    expect([...one.keys()]).toEqual(["a"]);
+    expect(one.get("a")!.worn.every(({ geometry }) => geometry.attributes.skinIndex)).toBe(true);
+    expect(one.get("a")!.worn.some(({ material }) => (material as THREE.MeshStandardMaterial).map)).toBe(true);
+    expect((await crowd.outfits("middle")).size).toBe(2);
   });
 
   it("lets two who talk look at each other, one on a bench sit on it, and others greet the player", async () => {

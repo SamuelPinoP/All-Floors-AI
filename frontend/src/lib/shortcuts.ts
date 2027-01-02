@@ -1,7 +1,7 @@
 /** The keys of actions that buttons and menus show too. */
 export const KEYS = {
   lookAt: "F", rename: "F2", copy: "Ctrl C", paste: "Ctrl V", duplicate: "Ctrl D", remove: "Del", hide: "H",
-  find: "Ctrl K", undo: "Ctrl Z", redo: "Ctrl Y", move: "W", turn: "E", resize: "R",
+  find: "Ctrl K", undo: "Ctrl Z", redo: "Ctrl Y", world: "M", move: "W", turn: "E", resize: "R",
 } as const;
 
 export interface Shortcut { keys: string; does: string }
@@ -18,6 +18,7 @@ export const SHORTCUTS: ReadonlyArray<{ group: string; rows: Shortcut[] }> = [
     { keys: "Shift", does: "Fly faster" },
     { keys: "Arrow keys", does: "Turn the view. Move it with Shift" },
     { keys: "+ -", does: "Come closer, go away" },
+    { keys: KEYS.world, does: "See the whole world from outside, and go back" },
   ] },
   { group: "What is selected", rows: [
     { keys: "Shift drag", does: "Select everything in a frame" }, { keys: "Ctrl click", does: "Select one more" },
@@ -35,6 +36,6 @@ export const SHORTCUTS: ReadonlyArray<{ group: string; rows: Shortcut[] }> = [
   { group: "In Play", rows: [
     { keys: "W A S D", does: "Walk" }, { keys: "Shift", does: "Run" }, { keys: "Space", does: "Jump" },
     { keys: "Mouse", does: "Look around" }, { keys: "Left Right", does: "Turn without a mouse" },
-    { keys: "E", does: "Talk or look closer" }, { keys: "V", does: "See through your eyes" }, { keys: "Esc", does: "Open the menu" },
+    { keys: "E", does: "Talk or look closer" }, { keys: "V", does: "See through your eyes" }, { keys: "M", does: "Open and close the map" }, { keys: "Esc", does: "Open the menu" },
   ] },
 ];

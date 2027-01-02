@@ -3,7 +3,8 @@ import { planOf } from "../viewport/buildings/plan";
 import { insideOf } from "../viewport/buildings/rooms";
 import { groundHeight } from "../viewport/playWorld";
 import { inRiver, waterLevelAt } from "../viewport/water";
-import type { Ground, Loop, Stuff } from "./recordings";
+import { standingAt } from "../viewport/waters/standing";
+import type { Ambient, Ground, Stuff } from "./recordings";
 
 /** Where the player hears from, and what the weather is like there. */
 export interface Ear {
@@ -23,7 +24,7 @@ export interface Ear {
 
 /** How loud something is, from 0 to 1, and from which side: -1 is left, 1 is right. */
 export interface Heard { volume: number; side: number }
-export type Ambience = Record<Loop, Heard> & { /** Birds that sing in a minute. */ birds: number };
+export type Ambience = Record<Ambient, Heard> & { /** Birds that sing in a minute. */ birds: number };
 
 type Water = { x: number; z: number; loop: "stream" | "shore"; reach: number };
 
@@ -57,7 +58,7 @@ export class Hearing {
     this.plants = preview.objects.filter(({ kind }) => kind === "tree").map(({ position }) => ({ x: position[0], z: position[2] }));
     if (preview.water.visible) {
       for (let x = -half; x <= half; x += step) for (let z = -half; z <= half; z += step) {
-        const level = waterLevelAt(preview, x, z);
+        const level = standingAt(preview, x, z);
         if (level !== null && groundHeight(terrain, x, z) < level) this.waters.push({ x, z, loop: "shore", reach: 14 });
       }
     }
@@ -98,7 +99,8 @@ export class Hearing {
     const plants = this.plants.reduce((sum, plant) => sum + (Math.hypot(plant.x - x, plant.z - z) < NEAR ? 1 : 0), 0), green = clamp(plants / 12);
     const height = clamp((groundHeight(this.preview.terrain, x, z) - this.low) / this.relief), open = 1 - green * 0.4;
     return {
-      wind: { volume: clamp((0.1 + 0.6 * wind) * (0.55 + 0.45 * height) * open + height * 0.12), side: 0 },
+      // In calm weather there is next to none of it.
+      wind: { volume: clamp((0.03 + 0.75 * wind) * (0.55 + 0.45 * height) * open + height * (0.02 + 0.2 * wind)), side: 0 },
       // Leaves move in the lightest wind, long before the wind itself is heard.
       leaves: { volume: green * clamp(0.12 + 0.95 * wind) * (0.6 + 0.4 * dry), side: 0 },
       stream: this.water("stream", ear),

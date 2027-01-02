@@ -14,19 +14,10 @@ export interface PlayPosition {
   cycle: boolean;
 }
 
-export interface PlayQuest {
-  title: string;
-  description: string;
-  targetId: string;
-  completed: boolean;
-  source: "local AI" | "fallback";
-}
-
 export interface PlaySave {
   version: 1;
   seed: number;
   position: PlayPosition;
-  quest: PlayQuest | null;
   /** What was picked up, opened and so on. */
   world?: GameState | null;
 }
@@ -50,7 +41,8 @@ export function nearbyObject(objects: SceneObject[], x: number, z: number, under
   let nearest: SceneObject | null = null;
   let distance = 5;
   for (const object of objects) {
-    if (object.kind === "tree" || object.kind === "streetlight" || object.id === under) continue;
+    // Nobody has a word with somebody who comes to fight them.
+    if (object.kind === "tree" || object.kind === "streetlight" || object.id === under || object.parts?.foe) continue;
     const gap = gapTo(object, x, z);
     if (gap < distance) { distance = gap; nearest = object; }
   }
@@ -66,8 +58,5 @@ export function validPlaySave(value: unknown, preview: Preview): value is PlaySa
   if (Math.abs(p.x) > preview.terrain.size_m / 2 || Math.abs(p.z) > preview.terrain.size_m / 2 ||
       p.time < 0 || p.time >= 1 || p.pitch < -1.2 || p.pitch > 1.3 ||
       typeof p.firstPerson !== "boolean" || typeof p.cycle !== "boolean") return false;
-  const q = save.quest;
-  return q === null || Boolean(q && typeof q.title === "string" && typeof q.description === "string" &&
-    typeof q.completed === "boolean" && ["local AI", "fallback"].includes(q.source) &&
-    preview.objects.some((object) => object.id === q.targetId));
+  return true;
 }

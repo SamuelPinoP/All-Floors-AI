@@ -31,6 +31,10 @@ export interface Quality {
   coverReach: number;
   /** Metres within which trees have all their leaves, and most of them. */
   treeReach: [number, number];
+  /** Within how many metres leaves have a shape of their own, and on how many sprigs at most. */
+  closeLeaves: [number, number];
+  /** How near a trunk has to be, in metres, for its bark to stand out at its edges. */
+  barkReach: number;
   /** Trees on the hills around the terrain. */
   sceneryTrees: number;
   /** Pixels per side of the leaf pictures. */
@@ -47,10 +51,10 @@ export interface Quality {
 }
 
 const LEVELS: Record<QualityLevel, Omit<Quality, "level">> = {
-  low: { pixelRatio: 0.7, antialias: false, shadowSize: 1024, shadowLayers: 1, contactSamples: 0, airSteps: 0, clouds: null, bounce: null, surfaceSize: 128, detailedGround: false, horizonSpacing: 0.3, coverDensity: 0.08, coverReach: 0.6, treeReach: [0, 30], sceneryTrees: 150, leafSize: 256, figureDetail: "middle", figureReach: 7, buildingDetail: 0, lampCells: 256, mirror: 0 },
-  medium: { pixelRatio: 1.25, antialias: true, shadowSize: 2048, shadowLayers: 2, contactSamples: 7, airSteps: 10, clouds: { picture: [1536, 384], steps: 72, noise: 64, shade: 256 }, bounce: null, surfaceSize: 512, detailedGround: true, horizonSpacing: 0.13, coverDensity: 0.5, coverReach: 0.8, treeReach: [32, 110], sceneryTrees: 1100, leafSize: 512, figureDetail: "middle", figureReach: 12, buildingDetail: 1, lampCells: 384, mirror: 0.35 },
-  high: { pixelRatio: 1.75, antialias: true, shadowSize: 2048, shadowLayers: 3, contactSamples: 12, airSteps: 16, clouds: { picture: [3072, 768], steps: 96, noise: 96, shade: 512 }, bounce: { cells: [112, 48], rays: 48 }, surfaceSize: 1024, detailedGround: true, horizonSpacing: 0.08, coverDensity: 1, coverReach: 1, treeReach: [55, 190], sceneryTrees: 2400, leafSize: 1024, figureDetail: "near", figureReach: 16, buildingDetail: 2, lampCells: 512, mirror: 0.5 },
-  ultra: { pixelRatio: 2, antialias: true, shadowSize: 4096, shadowLayers: 3, contactSamples: 18, airSteps: 28, clouds: { picture: [4096, 1024], steps: 128, noise: 128, shade: 512 }, bounce: { cells: [160, 64], rays: 72 }, surfaceSize: 1024, detailedGround: true, horizonSpacing: 0.06, coverDensity: 1.5, coverReach: 1.2, treeReach: [90, 320], sceneryTrees: 4000, leafSize: 1024, figureDetail: "near", figureReach: 24, buildingDetail: 2, lampCells: 512, mirror: 0.5 },
+  low: { pixelRatio: 0.7, antialias: false, shadowSize: 1024, shadowLayers: 1, contactSamples: 0, airSteps: 0, clouds: null, bounce: null, surfaceSize: 256, detailedGround: false, horizonSpacing: 0.3, coverDensity: 0.14, coverReach: 0.6, treeReach: [0, 30], closeLeaves: [0, 0], barkReach: 0, sceneryTrees: 150, leafSize: 256, figureDetail: "middle", figureReach: 7, buildingDetail: 0, lampCells: 256, mirror: 0 },
+  medium: { pixelRatio: 1.25, antialias: true, shadowSize: 2048, shadowLayers: 2, contactSamples: 7, airSteps: 10, clouds: { picture: [1536, 384], steps: 72, noise: 64, shade: 256 }, bounce: null, surfaceSize: 512, detailedGround: true, horizonSpacing: 0.13, coverDensity: 0.5, coverReach: 0.8, treeReach: [32, 110], closeLeaves: [6, 260], barkReach: 8, sceneryTrees: 1100, leafSize: 512, figureDetail: "middle", figureReach: 12, buildingDetail: 1, lampCells: 384, mirror: 0.35 },
+  high: { pixelRatio: 1.75, antialias: true, shadowSize: 2048, shadowLayers: 3, contactSamples: 12, airSteps: 16, clouds: { picture: [3072, 768], steps: 96, noise: 96, shade: 512 }, bounce: { cells: [112, 48], rays: 48 }, surfaceSize: 1024, detailedGround: true, horizonSpacing: 0.08, coverDensity: 1, coverReach: 1, treeReach: [55, 190], closeLeaves: [8, 600], barkReach: 10, sceneryTrees: 2400, leafSize: 1024, figureDetail: "near", figureReach: 16, buildingDetail: 2, lampCells: 512, mirror: 0.5 },
+  ultra: { pixelRatio: 2, antialias: true, shadowSize: 4096, shadowLayers: 3, contactSamples: 18, airSteps: 28, clouds: { picture: [4096, 1024], steps: 128, noise: 128, shade: 512 }, bounce: { cells: [160, 64], rays: 72 }, surfaceSize: 1024, detailedGround: true, horizonSpacing: 0.06, coverDensity: 1.5, coverReach: 1.2, treeReach: [90, 320], closeLeaves: [11, 1100], barkReach: 13, sceneryTrees: 4000, leafSize: 1024, figureDetail: "near", figureReach: 24, buildingDetail: 2, lampCells: 512, mirror: 0.5 },
 };
 
 export const QUALITY_KEY = "p2w-quality";
@@ -81,6 +85,23 @@ export function saveChoice(choice: QualityChoice) {
   write(SETTLED_KEY, null);
 }
 
+/** What the browser says about the graphics card that draws. */
+export function rendererName(gl: WebGLRenderingContext | WebGL2RenderingContext): string {
+  const info = gl.getExtension("WEBGL_debug_renderer_info");
+  return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+}
+
+/** The card's name alone: "ANGLE (Intel, Intel(R) UHD Graphics (0x0000A788) Direct3D11 vs_5_0 ps_5_0, D3D11)" is "Intel UHD Graphics". */
+export function cardName(renderer: string): string {
+  const angle = /^ANGLE \([^,]+, (.+), [^,]+\)$/.exec(renderer)?.[1] ?? renderer;
+  return angle.replace(/ \(0x[0-9a-f]+\)| Direct3D.*$|\(R\)|\(TM\)/gi, "").trim();
+}
+
+/** Whether a slower card draws the world while the PC has this NVIDIA card too. Laptops often have both. */
+export function wrongCard(renderer: string, nvidia: string | null | undefined): boolean {
+  return Boolean(renderer) && /nvidia|geforce|rtx/i.test(nvidia ?? "") && !/nvidia|geforce|rtx/i.test(renderer);
+}
+
 /** Pick a level from the graphics card's name, as the browser reports it. */
 export function levelForRenderer(renderer: string): QualityLevel {
   if (/swiftshader|llvmpipe|softpipe|basic render|software/i.test(renderer)) return "low";
@@ -95,16 +116,16 @@ export function quality(level: QualityLevel): Quality {
 
 /** The level this PC gets: the one picked, the one Automatic settled on, or the one that suits its graphics card. */
 export function chooseQuality(): Quality {
-  for (const key of [QUALITY_KEY, SETTLED_KEY]) {
-    const saved = read(key);
-    if (isLevel(saved)) return quality(saved);
-  }
+  const saved = read(QUALITY_KEY);
+  if (isLevel(saved)) return quality(saved);
+  const settled = read(SETTLED_KEY)?.split("|") ?? [];
   // Asked on a canvas of its own, because edges are smoothed or not from the first frame on.
   const gl = document.createElement("canvas").getContext("webgl2");
   if (!gl) return quality("low");
-  const info = gl.getExtension("WEBGL_debug_renderer_info");
-  const name = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  const name = rendererName(gl);
   gl.getExtension("WEBGL_lose_context")?.loseContext();
+  // What another card couldn't draw, such as the slower one of a laptop with two, says nothing about this one.
+  if (isLevel(settled[0]) && settled[1] === name) return quality(settled[0]);
   return quality(levelForRenderer(name));
 }
 
@@ -122,7 +143,7 @@ export class Pace {
   private slow = 0;
 
   /** What to do about a reading: draw softer, go down to a level, or nothing. */
-  watch(fps: number, level: QualityLevel, settled: boolean): QualityLevel | "softer" | null {
+  watch(fps: number, level: QualityLevel, settled: boolean, card = ""): QualityLevel | "softer" | null {
     // A world that is still opening, or a tab in the background, says nothing about this PC.
     if (!settled || fps < 2) { this.slow = 0; return null; }
     this.slow = fps < TOO_SLOW ? this.slow + 1 : 0;
@@ -133,7 +154,7 @@ export class Pace {
       return "softer";
     }
     const below = ORDER[ORDER.indexOf(level) - 1];
-    write(SETTLED_KEY, below);
+    write(SETTLED_KEY, `${below}|${card}`);
     this.sharpness = 1;
     return below;
   }

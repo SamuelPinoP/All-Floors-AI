@@ -193,3 +193,22 @@ def test_snow_thins_out_in_patches_instead_of_ending_in_a_line(snowy_floor):
     mixed = [ring for ring, share in shares.items() if 0.1 < share < 0.9]
     assert mixed, shares
     assert all(min(rings[ring]) < 0.1 and max(rings[ring]) > 0.9 for ring in mixed), "the snow has no patches"
+
+
+def test_the_land_rises_to_a_mountain_in_hills_with_woods_and_stays_flat_around_a_village():
+    land = world("hills", 640, 21, resolution=97, relief=18, trees=60)
+    mountain = world("mountains", 260, 5, relief=170, resolution=65)
+    village = world("flat", 260, 6, relief=8, houses=4)
+    place = Place(0.0, 0.0, 260.0)
+
+    def risen(result, far):
+        spots = [(math.cos(k / 9) * far, math.sin(k / 9) * far) for k in range(56)]
+        return sum(ground(result, x, z) - ground(land, x, z) for x, z in spots) / len(spots)
+
+    high, low = (join(land, [Floor(1, "Floor", place, floor)]) for floor in (mountain, village))
+    assert risen(high, 175) > risen(high, 215) > 0.5
+    assert risen(high, 175) > 2.5
+    assert abs(risen(low, 175)) < 1.5
+    woods = [obj for obj in high["objects"] if obj["id"].startswith("f1_wood_")]
+    assert len(woods) > 15
+    assert not [obj for obj in low["objects"] if obj["id"].startswith("f1_wood_")]

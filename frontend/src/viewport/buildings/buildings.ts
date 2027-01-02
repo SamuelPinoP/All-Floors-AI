@@ -3,6 +3,7 @@ import type { MaterialSettings, Preview, SceneObject } from "../../types";
 import type { PickRange } from "../mover";
 import { projectGeometry, projectRoof } from "../pbr";
 import type { Quality } from "../quality";
+import type { Wind } from "../wind";
 import type { SkyState } from "../skyModel";
 import { raiseApartments, raiseVilla } from "./blocks";
 import { raiseHouse } from "./house";
@@ -11,11 +12,13 @@ import { isStreetThing, raiseStreetThing } from "../streets/furniture";
 import type { Clutter } from "../streets/clutter";
 import { Props } from "../streets/props";
 import { planOf, type Plan } from "./plan";
-import { doorId, leavesOf, raiseLeaf, raiseLeaves } from "./doors";
+import { isWall } from "../pieces/walls";
+import { doorId, hungIn, leavesOf, raiseLeaf, raiseLeaves } from "./doors";
 import { lightOf, raiseInside } from "./interior";
 import { wallPictures } from "./models";
+import { raiseShaft, SHAFT } from "./lifts";
 import { groundFloor, insideOf, roomAt } from "./rooms";
-import { Shape, type Glow, type LeafLook, type Point } from "./shape";
+import { paint, Shape, type Glow, type LeafLook, type Point } from "./shape";
 import { raiseHall, raiseOffice, raiseTower } from "./towers";
 import { createWallTextures, WALLS, type Wall } from "./wallSurfaces";
 
@@ -30,6 +33,8 @@ const MADE: Record<Part, keyof Omit<BuildingMaterials, "light" | "dispose">> = {
 };
 /** Metres from the eye within which furniture is drawn. Further out nobody can see it through a window. */
 const FURNISHED = 60;
+/** Rooms upstairs are drawn from here on: windows up there show painted ones from outside, so only somebody inside sees them. */
+const UPSTAIRS = 12;
 const SKIN = new Set<Wall>(["plaster", "brick", "siding", "stone", "concrete", "seam", "enamel", "planks"]);
 
 const COVER = new Set<Wall>(["tiles", "slate", "gravel"]);
@@ -118,21 +123,36 @@ export function raise(shape: Shape, object: SceneObject, fine: number, old = fal
     const plan = planOf(object), { inside } = groundFloor(plan, shut);
     shape.place(object.position, rotation_y);
     shape.hung = [];
-    shape.shade = inside && lightOf(inside);
+    shape.shade = inside && lightOf([inside.storeys[0]]);
     RAISE[plan.look](shape, plan, fine);
     if (inside) {
-      raiseLeaves(shape, inside, plan.look, leaf);
-      raiseInside(shape, inside, plan, fine, { rooms: true, furniture: !empty });
+      raiseLeaves(shape, leavesOf(inside, plan.look), leaf);
+      // The floors above come with their furniture, when somebody is near.
+      const all = inside.storeys.map((_, level) => level);
+      raiseInside(shape, inside, plan, fine, { shells: empty ? [0] : all, furniture: empty ? [] : all });
+      // A lift comes up in a little house on the roof.
+      const stop = inside.stops.find(({ roof }) => roof), lit = shape.shade;
+      if (stop) {
+        shape.box(stop.x - SHAFT.w / 2 - 0.08, stop.floor + stop.high, stop.z - SHAFT.d / 2 - 0.08, stop.x + SHAFT.w / 2 + 0.08, stop.floor + stop.high + 0.16, stop.z + SHAFT.d / 2 + 0.4, paint("plain", "#6d7276"), { bottom: true });
+        shape.shade = () => [1.6, 0.5];
+        shape.into("inside", () => raiseShaft(shape, stop, plan, fine, paint("plaster", "#cfcac0")));
+        shape.shade = lit;
+      }
     }
     return;
   }
   const on = standOn(object, surface);
   shape.place([x, on?.y ?? y, z], rotation_y, on?.up);
+  shape.hung = [];
   raiseStreetThing(shape, object, fine, old, modelled);
+  if (isWall(object)) raiseLeaves(shape, hungIn(object), leaf);
 }
 
 /** Whether a world has iron lamps with warm light, or slim modern ones. */
 export const ironLamps = ({ lighting, theme }: Pick<Preview, "lighting" | "theme">) => !lighting.neon && !["cyberpunk", "industrial"].includes(theme);
+
+/** One object, ready to be put among the others. */
+interface Made { shape: Shape; leaves: ReturnType<typeof leafRanges>["found"] }
 
 /** Every building, car and street thing of a world, drawn in a few calls. */
 export class Buildings extends THREE.Group {
@@ -148,17 +168,19 @@ export class Buildings extends THREE.Group {
   readonly doors = new Map<string, LeafLook[]>();
   /** Told when a building gets its furniture. */
   furnished: (mesh: THREE.Mesh, ranges: PickRange[]) => void = () => {};
-  private rooms: { object: SceneObject; middle: THREE.Vector3; reach: number; fine: number; mesh: THREE.Mesh | null }[] = [];
+  private rooms: { object: SceneObject; /** Which floor. 0 is the street floor. */ level: number; middle: THREE.Vector3; reach: number; fine: number; mesh: THREE.Mesh | null }[] = [];
   private materials: BuildingMaterials | null = null;
   private textures: ReturnType<typeof createWallTextures> | null = null;
+  /** What each building and street thing was made of last time. A change in the world mostly leaves all but one of them as they were. */
+  private made = new Map<string, Made>();
 
   /** The street things that finished models draw. */
   readonly props: Props;
 
   /** `changed` runs when models for street things arrive, and is told when one couldn't. */
-  constructor(private renderer: THREE.WebGLRenderer, private quality: Quality, changed: (missing: boolean) => void = () => {}) {
+  constructor(private renderer: THREE.WebGLRenderer, private quality: Quality, changed: (missing: boolean) => void = () => {}, wind: Wind | null = null) {
     super();
-    this.props = new Props(quality, changed);
+    this.props = new Props(quality, changed, wind);
   }
 
   /** The pictures walls and roads are painted with, drawn when first asked for. */
@@ -178,6 +200,7 @@ export class Buildings extends THREE.Group {
       const on = name && standOn(object, surface);
       return name ? [{ object, name, y: on?.y ?? object.position[1], up: on?.up }] : [];
     }), clutter);
+    const kept = this.made, made = this.made = new Map<string, Made>();
     if (!ours.length) return new Set();
     this.add(this.props);
     this.materials ??= createBuildingMaterials(this.surfaces);
@@ -196,15 +219,24 @@ export class Buildings extends THREE.Group {
         this.await(object, detail);
         continue;
       }
-      const before = shape.counts, lamps = shape.glows.length, leaves = leafRanges(shape, object.id);
-      raise(shape, object, detail, old, surface, { modelled: Boolean(this.props.modelOf(object, old)), leaf: leaves.each, empty: true });
+      const modelled = Boolean(this.props.modelOf(object, old)), key = JSON.stringify([object, detail, old, modelled, standOn(object, surface)]);
+      let part = kept.get(key) ?? made.get(key);
+      if (!part) {
+        const alone = new Shape(), leaves = leafRanges(alone, object.id);
+        raise(alone, object, detail, old, surface, { modelled, leaf: leaves.each, empty: true });
+        for (const glow of alone.glows) glow.id = object.id;
+        part = { shape: alone.finish(), leaves: leaves.found };
+      }
+      made.set(key, part);
+      const before = shape.counts, { leaves } = part;
+      shape.take(part.shape);
+      shape.glows.push(...part.shape.glows.map((glow) => ({ ...glow })));
       this.await(object, detail);
-      if (object.kind === "building") this.doors.set(object.id, shape.hung);
-      for (const glow of shape.glows.slice(lamps)) glow.id = object.id;
+      if (part.shape.hung.length) this.doors.set(object.id, part.shape.hung);
       const after = shape.counts;
       for (const [name, start] of Object.entries(before) as [Part, number][]) {
         const count = after[name] - start;
-        if (count) ranges[name].push({ start, count, id: object.id }, ...(leaves.found[name] ?? []));
+        if (count) ranges[name].push({ start, count, id: object.id }, ...(leaves[name] ?? []).map((leaf) => ({ ...leaf, start: leaf.start + start })));
       }
     }
     for (const [name, geometry] of Object.entries(shape.build()) as [Part, THREE.BufferGeometry | null][]) {
@@ -222,21 +254,20 @@ export class Buildings extends THREE.Group {
 
   /** A building gets its furniture when somebody comes near enough to see it. */
   private await(object: SceneObject, fine: number) {
-    if (!insideOf(object)) return;
     const { position: [x, y, z], size } = object;
-    this.rooms.push({ object, middle: new THREE.Vector3(x, y + 2, z), reach: Math.hypot(size[0], size[2]) / 2, fine, mesh: null });
+    insideOf(object)?.storeys.forEach(({ floor }, level) => this.rooms.push({ object, level, middle: new THREE.Vector3(x, y + floor + 2, z), reach: Math.hypot(size[0], size[2]) / 2, fine, mesh: null }));
   }
 
-  private furnish({ object, reach, fine }: (typeof this.rooms)[number]): THREE.Mesh | null {
+  private furnish({ object, level, middle, reach, fine }: (typeof this.rooms)[number]): THREE.Mesh | null {
     const plan = planOf(object), { inside } = groundFloor(plan), shape = new Shape();
     if (!inside || !this.materials) return null;
-    raiseInside(shape, inside, plan, fine, { rooms: false, furniture: true });
-    const { stuff, lights, clear } = shape.build();
+    raiseInside(shape, inside, plan, fine, { shells: level ? [level] : [], furniture: [level] });
+    const { stuff, inside: walls, lights, clear, glazing } = shape.build();
     if (!stuff) return null;
     const mesh = this.mesh("stuff", stuff, this.materials.inside), ranges = [{ start: 0, count: stuff.index!.count / 3, id: object.id }];
-    stuff.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 2, 0), reach + 3);
-    // Bulbs, and glass over a counter.
-    for (const [part, geometry] of [["lights", lights], ["clear", clear]] as const) if (geometry) mesh.add(this.mesh(part, geometry, this.materials[MADE[part]]));
+    stuff.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, middle.y - object.position[1], 0), reach + 3);
+    // Bulbs, glass over a counter, and the walls and windows of an upper floor.
+    for (const [part, geometry] of [["lights", lights], ["clear", clear], ["inside", walls], ["glazing", glazing]] as const) if (geometry) mesh.add(this.mesh(part, geometry, this.materials[MADE[part]]));
     mesh.position.set(...object.position);
     mesh.rotation.y = object.rotation_y;
     mesh.updateMatrix();
@@ -250,9 +281,9 @@ export class Buildings extends THREE.Group {
   update(eye: THREE.Vector3): boolean {
     let changed = false, made = false;
     for (const room of this.rooms) {
-      const away = room.middle.distanceTo(eye) - room.reach, shown = away < FURNISHED;
+      const away = room.middle.distanceTo(eye) - room.reach, shown = away < (room.level ? UPSTAIRS : FURNISHED);
       // One at a time, so the picture never stands still for long, unless somebody is about to walk in.
-      if (shown && !room.mesh && (!made || away < 14)) { room.mesh = this.furnish(room); made = changed = true; }
+      if (shown && !room.mesh && (!made || !room.level && away < 14)) { room.mesh = this.furnish(room); made = changed = true; }
       if (!room.mesh || room.mesh.visible === shown) continue;
       room.mesh.visible = shown;
       changed = true;
@@ -268,7 +299,7 @@ export class Buildings extends THREE.Group {
   /** One leaf of a door around the middle of its foot, as it hangs in the building with that id. */
   leaf(object: SceneObject, index: number): THREE.Mesh[] {
     this.materials ??= createBuildingMaterials(this.surfaces);
-    const inside = insideOf(object), leaf = inside && leavesOf(inside, planOf(object).look)[index], shape = new Shape();
+    const leaf = hungIn(object)[index], shape = new Shape();
     if (!leaf) return [];
     raiseLeaf(shape, leaf, this.doors.get(object.id)?.[leaf.door]);
     const parts = shape.build();
@@ -295,7 +326,7 @@ export class Buildings extends THREE.Group {
     const body = this.props.alone(object, this.old);
     const hung = leafRanges(shape, object.id);
     raise(shape, { ...object, position: [0, 0, 0], rotation_y: 0 }, fine, this.old, undefined, { modelled: Boolean(body), leaf: hung.each, empty });
-    if (object.kind === "building") this.doors.set(object.id, shape.hung);
+    if (shape.hung.length) this.doors.set(object.id, shape.hung);
     this.glows.push(...shape.glows.map((glow) => ({ ...glow, id: object.id, at: new THREE.Vector3(...glow.at).applyMatrix4(matrix).toArray() })));
     const { walls, ...rest } = shape.build(), parts: [Part, THREE.BufferGeometry | null, THREE.Material, Clad?][] = [];
     if (walls && (own.walls || own.roof)) {
@@ -338,6 +369,7 @@ export class Buildings extends THREE.Group {
 
   dispose() {
     this.clearMeshes();
+    this.made.clear();
     this.props.dispose();
     this.materials?.dispose();
     this.textures?.dispose();

@@ -15,7 +15,12 @@ import re
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
+
+from app.services.music import Piece
+from app.services.own_sounds import heard_in
+from app.services.parts import Voice
+from app.services.sound_mix import left_out
 
 FORMAT = "all-floors-game"
 VERSION = 1
@@ -81,6 +86,8 @@ class GameOptions:
     people: list[str] | None = None
     # The finished models it shows, such as rocks/river_stone_a.glb, or None for all of them.
     models: list[str] | None = None
+    # Where the sounds are kept that people brought.
+    own_sounds: Path | None = None
     # Where the models are kept that people brought.
     own_models: Path | None = None
 
@@ -122,11 +129,11 @@ def makes_windows_apps(player: Path) -> bool:
 
 
 def files_script(
-    shelf: str, folder: Path, names: list[str] | None, kinds: tuple[str, ...], own: Path | None = None,
+    shelf: str, folder: Path, names: list[str] | None, kinds: tuple[str, ...] = (), own: Path | None = None,
 ) -> str:
     """Files as one script, because a page opened from the disk may not read files beside it.
 
-    `own` is where the models that people brought are, which a world names as own/<model>.glb.
+    `own` is where the files are that people brought, which a world names as own/<file>.
     """
     paths = [folder / name for name in names] if names is not None else [
         path for path in folder.rglob("*.*") if path.suffix in kinds]
@@ -134,6 +141,27 @@ def files_script(
                  (own / path.name if own and path.parent == folder / "own" else path).read_bytes()).decode("ascii")
              for path in sorted(set(paths))}
     return f"window.{shelf} = {json.dumps(files, separators=(',', ':'))};\n"
+
+
+def sounds_in(preview: dict[str, Any], folder: Path) -> list[str]:
+    """The sounds a game takes along: every one that weather, people or a rule may need, those of a fight only
+    where somebody can cast a spell or has an enemy, and the one piece of music that plays."""
+    foes = [foe for item in preview["objects"] if (foe := (item.get("parts") or {}).get("foe")) is not None]
+    casts = preview.get("spells") or any(
+        attack["how"] == "cast" for foe in foes for attack in foe.get("attacks") or [])
+    # Rocks and a ghost ship sound like the steps and blows of a golem.
+    heavy = any(part.get("element") in ("stone", "ghost") for spell in preview.get("spells") or []
+                for part in (spell, *(spell.get("more") or [])))
+    # Every kind of creature has a voice of its own.
+    voices = {foe.get("voice") for foe in foes}
+    silent = tuple(f"{voice}-" for voice in get_args(Voice) if voice not in voices | {"stone", "glass", "none"})
+    shoots = any(attack.get("thrown") == "arrow" for foe in foes for attack in foe.get("attacks") or [])
+    needless = silent + (() if shoots else ("arrow-",)) + (() if casts else ("ice-", "fire-", "bolt-"))
+    needless += () if foes or heavy else ("golem-",)
+    piece, unheard = (preview.get("music") or {}).get("piece"), left_out(preview.get("sound") or {})
+    names = [path.name for path in folder.glob("*.mp3")
+             if not path.name.startswith(needless) and path.name not in unheard]
+    return names + ([f"music/{piece}.mp3"] if piece in get_args(Piece) else [])
 
 
 def export_game(project: dict[str, Any], options: GameOptions, player: Path, picture: bytes | None) -> bytes:
@@ -148,12 +176,17 @@ def export_game(project: dict[str, Any], options: GameOptions, player: Path, pic
         page = (player / "page.html").read_text(encoding="utf-8")
         falls = any((item.get("parts") or {}).get("body") for item in project["preview"]["objects"])
         files = {name: (player / name).read_bytes() for name in PLAYER + (PHYSICS if falls else ())}
+        sounds = player.parent / "sounds"
+        # A recording that got lost is silent, and the rest of the game plays.
+        own = [f"own/{name}" for name in sorted(heard_in(project["preview"]))
+               if options.own_sounds and (options.own_sounds / name).is_file()]
         scripts = {
             "people.js": files_script(
                 "ALL_FLOORS_PEOPLE", player.parent / "people", options.people, (".bin", ".webp")),
             "models.js": files_script(
                 "ALL_FLOORS_MODELS", player.parent / "models", options.models, (".glb",), options.own_models),
-            "sounds.js": files_script("ALL_FLOORS_SOUNDS", player.parent / "sounds", None, (".mp3",)),
+            "sounds.js": files_script("ALL_FLOORS_SOUNDS", sounds, sounds_in(project["preview"], sounds) + own,
+                                      own=options.own_sounds),
         }
         files["PEOPLE LICENSE.txt"] = (player.parent / "people" / "LICENSE.txt").read_bytes()
     except FileNotFoundError as exc:

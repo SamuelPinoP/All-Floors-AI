@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from app.services import created
 from app.services.asset_library import generated_assets
 
 SCHEMA = """
@@ -56,6 +57,18 @@ CREATE TABLE IF NOT EXISTS talks (
     source TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS talks_of ON talks (project_id, person_id);
+CREATE TABLE IF NOT EXISTS kept_spells (
+    id TEXT PRIMARY KEY,
+    at TEXT NOT NULL,
+    spell TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS created (
+    id TEXT PRIMARY KEY,
+    at TEXT NOT NULL,
+    entry TEXT NOT NULL,
+    name TEXT,
+    gone INTEGER NOT NULL DEFAULT 0
+);
 """
 
 
@@ -303,6 +316,8 @@ class Store:
             library[entry["id"]] = entry
             con.execute("UPDATE projects SET asset_library=?, updated_at=? WHERE id=?",
                         (json.dumps(library), _now(), project_id))
+        if created.brought(entry):
+            self.note_created([entry])
         return self.get(project_id)
 
     def rename(self, project_id: str, name: str) -> dict[str, Any] | None:
@@ -324,6 +339,19 @@ class Store:
                         (json.dumps(messages), _now(), project_id))
         return self.get(project_id)
 
+    def change_chat(self, project_id: str, turn_id: str, change: dict[str, Any]) -> dict[str, Any] | None:
+        """Writes something into one message of a project's chat."""
+        with self._connect() as con:
+            row = con.execute("SELECT chat_messages FROM projects WHERE id=?", (project_id,)).fetchone()
+            messages = (_loads(row["chat_messages"]) or []) if row else []
+            turn = next((each for each in messages if each.get("id") == turn_id), None)
+            if turn is None:
+                return None
+            turn.update(change)
+            con.execute("UPDATE projects SET chat_messages=?, updated_at=? WHERE id=?",
+                        (json.dumps(messages), _now(), project_id))
+        return self.get(project_id)
+
     def talks(self, project_id: str, person_id: str, last: int = 60) -> list[dict[str, Any]]:
         """What somebody in a world remembers of you, oldest first."""
         with self._connect() as con:
@@ -339,6 +367,68 @@ class Store:
     def forget(self, project_id: str, person_id: str) -> int:
         with self._connect() as con:
             return con.execute("DELETE FROM talks WHERE project_id=? AND person_id=?", (project_id, person_id)).rowcount
+
+    def kept_spells(self) -> list[dict[str, Any]]:
+        """Spells that were kept for any world, the newest first."""
+        with self._connect() as con:
+            rows = con.execute("SELECT id, spell FROM kept_spells ORDER BY at DESC, rowid DESC").fetchall()
+        return [{"id": row["id"], "spell": spell} for row in rows if (spell := _loads(row["spell"]))]
+
+    def keep_spell(self, spell: dict[str, Any], most: int) -> dict[str, Any] | None:
+        """Keeps a spell for other worlds, or gives None when there are too many. The same one is kept once."""
+        written = json.dumps(spell, sort_keys=True)
+        with self._connect() as con:
+            same = con.execute("SELECT id FROM kept_spells WHERE spell=?", (written,)).fetchone()
+            if same:
+                return {"id": same["id"], "spell": spell}
+            if con.execute("SELECT COUNT(*) FROM kept_spells").fetchone()[0] >= most:
+                return None
+            kept = uuid.uuid4().hex[:12]
+            con.execute("INSERT INTO kept_spells (id, at, spell) VALUES (?, ?, ?)", (kept, _now(), written))
+        return {"id": kept, "spell": spell}
+
+    def drop_spell(self, kept: str) -> bool:
+        with self._connect() as con:
+            return con.execute("DELETE FROM kept_spells WHERE id=?", (kept,)).rowcount > 0
+
+    def created(self) -> dict[str, dict[str, Any]]:
+        """All that people made or brought in, in any world, the newest first."""
+        with self._connect() as con:
+            looked = con.execute("SELECT 1 FROM created WHERE id='looked'").fetchone()
+            worlds = [] if looked else [row["id"] for row in con.execute(
+                "SELECT id FROM projects WHERE deleted_at IS NULL ORDER BY updated_at, rowid")]
+        if not looked:
+            # Once, for the worlds from before there was a list.
+            for world in worlds:
+                if project := self.get(world):
+                    self.note_created(created.in_world(project), project.get("updated_at"))
+            with self._connect() as con:
+                con.execute("INSERT OR IGNORE INTO created (id, at, entry, gone) VALUES ('looked', ?, '{}', 1)",
+                            (_now(),))
+        with self._connect() as con:
+            rows = con.execute(
+                "SELECT id, entry, name FROM created WHERE gone=0 ORDER BY at DESC, rowid DESC").fetchall()
+        return {row["id"]: entry | ({"label": row["name"]} if row["name"] else {})
+                for row in rows if (entry := _loads(row["entry"]))}
+
+    def note_created(self, entries: list[dict[str, Any]], at: str | None = None) -> None:
+        """Remembers things for any world. One that was taken out of the list stays out, and a new name stays."""
+        with self._connect() as con:
+            for entry in entries:
+                con.execute("""INSERT INTO created (id, at, entry) VALUES (?, ?, ?)
+                               ON CONFLICT(id) DO UPDATE SET at=excluded.at, entry=excluded.entry""",
+                            (entry["id"], at or _now(), json.dumps(entry)))
+            con.execute("""DELETE FROM created WHERE id != 'looked' AND id NOT IN
+                           (SELECT id FROM created ORDER BY gone, at DESC, rowid DESC LIMIT ?)""", (created.MOST,))
+
+    def name_created(self, made: str, name: str) -> bool:
+        with self._connect() as con:
+            return con.execute("UPDATE created SET name=? WHERE id=? AND gone=0", (name, made)).rowcount > 0
+
+    def drop_created(self, made: str) -> bool:
+        """Takes a thing out of the list. The worlds that use it keep theirs."""
+        with self._connect() as con:
+            return con.execute("UPDATE created SET gone=1 WHERE id=? AND gone=0", (made,)).rowcount > 0
 
     def delete(self, project_id: str) -> bool:
         """Hide a project. restore() brings it back; the next start removes it for good."""

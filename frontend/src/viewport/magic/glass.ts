@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { AROUND, SKY_LOOKUP, skyDefines, type Around } from "./light";
 import { crystal, type Side } from "./crystal";
+import { DYED, PLAIN, type Dye } from "./dye";
 
 /** One piece of ice that is drawn. */
 export interface Piece {
@@ -16,15 +17,17 @@ export interface Piece {
   /** Light from inside, and how much white frost covers it. */
   glow: number;
   frost: number;
+  /** What its own colour is turned into. */
+  dye?: Dye;
 }
 
 const VERTEX = `
   attribute vec4 own;
-  attribute vec2 more;
+  attribute vec3 dye;
   flat varying mat3 vBack;
   flat varying vec3 vWide;
   flat varying vec4 vOwn;
-  flat varying vec2 vMore;
+  flat varying vec3 vDye;
   varying vec3 vLocal, vWorld;
   void main() {
     vec3 x = instanceMatrix[0].xyz, y = instanceMatrix[1].xyz, z = instanceMatrix[2].xyz;
@@ -32,7 +35,7 @@ const VERTEX = `
     vBack = mat3(x / vWide.x, y / vWide.y, z / vWide.z);
     vLocal = position * vWide;
     vOwn = own;
-    vMore = more;
+    vDye = dye;
     vec4 at = modelMatrix * instanceMatrix * vec4(position, 1.0);
     vWorld = at.xyz;
     gl_Position = projectionMatrix * viewMatrix * at;
@@ -44,13 +47,14 @@ const VERTEX = `
  */
 const FRAGMENT = `
   ${AROUND}
-    uniform vec4 sides[SIDES];
+  uniform vec4 sides[SIDES];
   uniform vec3 thin;
   flat varying mat3 vBack;
   flat varying vec3 vWide;
   flat varying vec4 vOwn;
-  flat varying vec2 vMore;
+  flat varying vec3 vDye;
   varying vec3 vLocal, vWorld;
+  ${DYED}
   #include <common>
   ${SKY_LOOKUP}
   vec4 side[SIDES];
@@ -102,6 +106,7 @@ const FRAGMENT = `
     return there * grain * (0.18 + 1.5 * pow(abs(dot(reflect(way, n), light)), 10.0) + 0.5 * pow(1.0 - abs(dot(way, n)), 3.0));
   }
   void main() {
+    vec3 stain = vec3(vDye.xy, 1.0);
     float seed = vOwn.x, there = vOwn.y, glow = vOwn.z, frost = vOwn.w;
     #ifdef PICTURE
       if (farAt(gl_FragCoord.xy / screen) < 1.0 / gl_FragCoord.w - 0.02) discard;
@@ -137,7 +142,7 @@ const FRAGMENT = `
       if (dot(out_, out_) < 0.5) out_ = turned;
     }
     vec3 outWorld = normalize(vBack * out_);
-    vec3 seen = behind(vWorld + vBack * (leaves - vLocal), outWorld, eyeWay, 0.0) * exp(-thin * whole);
+    vec3 seen = behind(vWorld + vBack * (leaves - vLocal), outWorld, eyeWay, 0.0) * dyed(exp(-thin * whole), stain);
     // Inside: three cracks that catch the light, a milky core along the middle, and tiny bubbles.
     vec3 q, inside = vec3(0.0), sunIn = sunLight * 0.26 + skyLight * 0.7;
     float cracks = 0.0;
@@ -155,14 +160,14 @@ const FRAGMENT = `
     seen = mix(seen, inside, clamp(cracks * 0.30 + milk * 0.45 + bubbles * 0.4, 0.0, 0.85)) + inside * 0.10;
     // Thick ice is blue by itself, even with nothing behind it.
     float deep = 1.0 - exp(-whole * 5.0);
-    seen = mix(seen, vec3(0.035, 0.20, 0.36) * (sunLight * 0.30 + skyLight * 1.1), deep * 0.42);
+    seen = mix(seen, dyed(vec3(0.035, 0.20, 0.36), stain) * (sunLight * 0.30 + skyLight * 1.1), deep * 0.42);
     // The surface: the sky in it, the sun on it, and frost where it is cold or worn.
     vec3 bentWorld = normalize(vBack * bent), back = reflect(eyeWay, bentWorld);
     vec3 mirror = skyAt(back, 0.08);
     vec3 halfway = normalize(sunWay - eyeWay);
     float spark = pow(max(0.0, dot(bentWorld, halfway)), 420.0) * 26.0 + pow(max(0.0, dot(bentWorld, halfway)), 60.0) * 0.9;
     float rime = clamp(edge * 0.42 + frost * smoothstep(0.35, 0.75, noise(u * 12.0) * 0.6 + noise(u * 40.0) * 0.4 + frost * 0.35), 0.0, 1.0);
-    vec3 white = vec3(0.80, 0.90, 0.97) * (sunLight * (0.16 + 0.26 * max(0.0, dot(bentWorld, sunWay))) + skyLight * 1.1);
+    vec3 white = dyed(vec3(0.80, 0.90, 0.97), stain) * (sunLight * (0.16 + 0.26 * max(0.0, dot(bentWorld, sunWay))) + skyLight * 1.1);
     vec3 colour = mix(seen, mirror, shine) + sunLight * spark * (0.25 + shine);
     colour = mix(colour, white, rime * 0.70);
     for (int i = 0; i < 2; i++) {
@@ -170,7 +175,7 @@ const FRAGMENT = `
       colour += glowLight[i] / d2 * (0.05 + 0.10 * abs(dot(bentWorld, to)) + 0.8 * pow(max(0.0, dot(bentWorld, normalize(to - eyeWay))), 40.0));
     }
     // Cold light from its heart, brightest where the ice is thick and along its edges.
-    vec3 cold = vec3(0.16, 0.62, 1.0);
+    vec3 cold = dyed(vec3(0.16, 0.62, 1.0), vDye);
     colour += cold * glow * (0.05 + 0.9 * milk + 0.35 * cracks + 0.25 * edge + 0.30 * whole / vWide.x);
     #ifdef PICTURE
       colour = mix(texture2D(picture, gl_FragCoord.xy / screen).rgb, colour, there);
@@ -187,12 +192,12 @@ const matrix = new THREE.Matrix4(), scale = new THREE.Vector3();
 /** Many pieces of ice cut from one crystal, drawn in one go. */
 export class Glass extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.ShaderMaterial> {
   private own: THREE.InstancedBufferAttribute;
-  private more: THREE.InstancedBufferAttribute;
+  private dye: THREE.InstancedBufferAttribute;
 
   constructor(sides: Side[], private most: number, private around: Around, private pictured: boolean) {
-    const geometry = crystal(sides), own = new THREE.InstancedBufferAttribute(new Float32Array(most * 4), 4), more = new THREE.InstancedBufferAttribute(new Float32Array(most * 2), 2);
+    const geometry = crystal(sides), own = new THREE.InstancedBufferAttribute(new Float32Array(most * 4), 4), dye = new THREE.InstancedBufferAttribute(new Float32Array(most * 3), 3);
     geometry.setAttribute("own", own);
-    geometry.setAttribute("more", more);
+    geometry.setAttribute("dye", dye);
     super(geometry, new THREE.ShaderMaterial({
       vertexShader: VERTEX, defines: { SIDES: sides.length, ...(pictured ? { PICTURE: "" } : {}), ...skyDefines(null) },
       fragmentShader: FRAGMENT.replace("vec4 side[SIDES];", "vec4 side[SIDES];\n#ifdef PICTURE\nuniform mat4 projectionMatrixOwn;\nfloat at0(vec3 p) { return -(viewMatrix * vec4(p, 1.0)).z; }\n#endif"),
@@ -200,10 +205,10 @@ export class Glass extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.Shade
       transparent: true, depthWrite: pictured,
     }), most);
     this.own = own;
-    this.more = more;
+    this.dye = dye;
     this.count = 0;
     this.frustumCulled = false;
-    for (const attribute of [this.instanceMatrix, own, more]) attribute.setUsage(THREE.DynamicDrawUsage);
+    for (const attribute of [this.instanceMatrix, own, dye]) attribute.setUsage(THREE.DynamicDrawUsage);
     this.onBeforeRender = (_renderer, _scene, camera) => { this.material.uniforms.projectionMatrixOwn.value.copy(camera.projectionMatrix); };
   }
 
@@ -214,11 +219,12 @@ export class Glass extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.Shade
     this.count = Math.min(this.most, pieces.length);
     this.visible = this.count > 0;
     for (let i = 0; i < this.count; i++) {
-      const { at, turn, wide, long, seed, there, glow, frost } = pieces[i];
+      const { at, turn, wide, long, seed, there, glow, frost, dye = PLAIN } = pieces[i];
       this.setMatrixAt(i, matrix.compose(at, turn, scale.set(wide, long, wide)));
       this.own.setXYZW(i, seed, there, glow, frost);
+      this.dye.setXYZ(i, dye.turn, dye.full, dye.bright);
     }
-    this.instanceMatrix.needsUpdate = this.own.needsUpdate = true;
+    this.instanceMatrix.needsUpdate = this.own.needsUpdate = this.dye.needsUpdate = true;
   }
 
   dispose(): this {

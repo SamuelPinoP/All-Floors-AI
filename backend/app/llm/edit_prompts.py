@@ -8,6 +8,8 @@ import re
 from copy import deepcopy
 from typing import Any
 
+from app.engines.creatures import KINDS as CREATURES
+from app.llm import room as space
 from app.services.pieces import SIZES as PIECE_SIZES
 from app.services.scene_edits import ChatEditProposal
 
@@ -24,14 +26,30 @@ Allowed command objects:
   metalness and opacity. Set clear_material to true to restore the original surface.
   Either goes on the walls; set material_on to "roof" to change a building's roof instead.
 - set_terrain_material: type and material with the same values, or null to restore terrain.
+- set_grass: type and look, the grass that covers the land: color (hex, or own for the land's), height, thickness and
+  flowers as shares of the usual (1), dryness from -1 (fresh) to 1 (straw), flower_color; or one of fresh, dry, autumn,
+  blue, dead, red, meadow, lawn; or null for the land's own. With points [[x,z], ...] and radius only that part.
 - scatter_foliage: type and settings with center [x,z], species (pine, broadleaf, shrub, grass, moss),
   seed, detail, radius, count, height, width, variation, max_slope, mask and color.
 - erase_foliage: type, center [x,z], radius.
+- set_music: type and piece: morning (calm strings and flute), forest (quiet and mysterious), journey (brisk horns),
+  city (piano at night), snow (bells and harp), fitting (whichever suits the world) or null for silence.
+- set_sound: type and of: steps, nature, things, fights, music, everything, or one sound (step-grass, step-sand,
+  step-stone, step-snow, step-wood, step-water, swim, landing,
+  wind, leaves, stream, shore, rain, crickets, bird, thunder,
+  door, lift, coin, bell, fire, fountain, machine, ice, golem, creature, arrow).
+  With volume from 0 to 2 (1 is how it came), or by,
+  which multiplies how loud it is now (0.7 is quieter, 1.35 louder), or pitch from 0.5 (deeper) to 2.
+  For swim, the sounds of somebody in deep water, also set: clear, soft or deep.
+- set_swimming: type and any of speed (times the usual, 0.25 to 4), by (times what it is now), depth
+  (how many metres people dive, 0 for not at all, 100 for the bottom) and breath (seconds under water).
 - set_wind: type and wind with direction in degrees, strength, speed and time in seconds.
 - upsert_water: type and feature with optional id, label, kind (surface, river, waterfall),
   points as [x,y,z] in metres, width, depth, speed, foam, splash, color, opacity and roughness.
   The path follows the flow direction. For a surface, points 0 and 1 define its center and length.
 - remove_water: type and feature_id from the scene summary.
+- set_ocean: type, with optional side (north, east, south or west), share of the world from 0.15 to 0.6, island_m
+  (metres from the middle of an island to its shore, 0 for none) and remove (true takes the ocean away).
 - update_object may include foliage with species, seed and detail for a vegetation object.
 - move_object: type, object_id, position, optional rotation_y.
 - add_asset_instance: type, asset_id from the library, position, optional rotation_y.
@@ -41,18 +59,31 @@ Allowed command objects:
   is played: door (opens when the player comes near), lift (goes up with the player), moving (back and forth),
   spins, pick_up (the player collects it), lamp (lights up when the player comes near), speaks (says text),
   button (works the object whose ID is target), finish (the game ends there), danger (back to the start),
-  loose (it has weight: it falls, rolls, stacks and can be pushed), none.
-- set_spell: type and spell, a spell that the player casts in play, with element (ice, fire, lightning or dark), key (a
-  letter or digit, not w, a, s, d, e or v), count of shards, balls or bolts, way (throw or fall), aim (enemy or
-  look), optional name, damage of each one, reach in metres and cooldown in seconds. Include the id of a spell from
-  the scene to change that one.
+  loose (it has weight: it falls, rolls, stacks and can be pushed),
+  sounds (text says which: fire, fountain, machine, stream, wind, leaves or crickets), enemy (a thing or a person that
+  comes for the player and attacks; text says how: flies, floats, crawls, charges, throws stones, casts fire, ice,
+  lightning or rocks, blind, hears me, weak to ice, 200 health), none.
+- set_spell: type and spell, a spell that the player casts in play, with element (ice, fire, lightning, stone, dark or
+  ghost, a ship), key (a letter or digit, not w, a, s, d, e or v), count of shards, balls, bolts or rocks,
+  way (throw or fall), moves
+  (fan, stream for one after the other, drill for a spiral, lob for a high arc, swarm for wide curves, around for a ring
+  that closes in on the enemy, rise for out of the ground, row for side by side), aim (enemy or look), optional name,
+  damage of each one, reach in metres and cooldown in seconds. A ship also has tall in metres, speed in metres a second
+  and color as hex. look has color (hex) and shares of the usual (1) for bright, size,
+  speed, trail, light, loud and pitch. More things on the same key go in more, a list of up to 3 parts with element,
+  count, way, damage, field, look, and after, seconds until it begins. Only for effects its element doesn't have, does
+  is a list of what (damage, burn, slow, freeze, stop, blind, push, pull, sleep, heal, shield),
+  whom (enemies, you, everyone), much and lasts. Include the id of a spell from the scene to change that one.
 - remove_spell: type and spell_id from the scene.
 - delete_objects: type and either object_ids OR a kind selector (optional area bounds).
 - add_person: type, who (man, woman, child, old man, guard, farmer...), optional name, count, wearing,
+  looks (everything else said about their body, face, hair, skin and age, in the user's own words),
   near (a place), doing (stand, talk, wave, sit, stroll, walk), visit (places to walk to, in order)
   and ends (back, round or stop) for what they do at the last place.
 - direct_person: type, who (a name from the scene, "everyone" or an object ID) and one or more of
-  name (a new one), wearing, near (go and stay there), doing, visit, ends.
+  name (a new one), wearing, looks (what should change about their body, face, hair, skin, age or clothes,
+  in the user's own words), again (true for somebody else made from the same words), near (go and stay
+  there), doing, visit, ends.
 - set_lighting: type and one or more of time_of_day, weather, fog, neon.
 - set_atmosphere: type and track with settings, optional keyframes [{time,settings}], duration in seconds,
   cursor from 0 to 1 and playing. Settings include hour, azimuth, elevation, sun_intensity, sky_intensity,
@@ -66,6 +97,8 @@ Allowed command objects:
 
 Rules:
 - Use object IDs exactly as supplied by the scene summary. Never invent an ID.
+- other_objects tells what else there is, without IDs: label, kind, count and where, as the lowest and highest x and z.
+  Only a kind selector reaches those.
 - For location requests such as objects by a river, use the river centerlines and
   object positions in the scene summary; select only objects that match the request.
 - Add only requested objects. For a building, use the requested style, floors or
@@ -74,9 +107,17 @@ Rules:
   Never add an update_object to color a newly added object. Its ID does not exist yet.
 - For props, use the specific kind directly: bench, streetlight, vehicle, planter,
   crate, vending_machine, dumpster, antenna, billboard, or neon_sign. Never use "prop".
-- For games there are door, platform, coin, button, flag, signpost, ball, barrel, block and golem (an enemy). They
+- For games there are door, platform, coin, button, flag, signpost, ball, barrel, block, golem and
+  wraith (enemies). They
   already do what they are for;
   add behaviour (and text for a signpost) to add_object for another one, such as lift or moving on a platform.
+- An animal or a monster is kind creature, an enemy, with creature {kind, and only what was said of these}: coat (fur,
+  hide, scales, bone, shell, metal, bark, jelly, stone, ice), pattern (stripes, spots, patches, saddle, plain), horns
+  (short, curved, ram, long, antlers, crown, nose, none), wings (skin, feathers, none), spikes (spikes, plates, none),
+  weapon, shield, armor and rust from 0 to 1, eyes (calm, glow), shares of the usual (1) for bulk, head, legs, arms,
+  neck, tail, hair, horn_size, wing_size and weapon_size, and hex for belly, marks, iris, cloth, metal, horn_color and
+  wing_color. color is its back, text says how it fights, as for enemy. Give no size unless stated. The closest
+  creature.kind counts: CREATURES. update_object takes creature too, for one in the scene.
 - People never use add_object, update_object or move_object. Use add_person and direct_person with
   the user's own words for who, near, wearing and visit. Never work out positions for people.
 - For non-buildings give size as [width, height, depth], including when only height
@@ -124,9 +165,16 @@ Message: get Mara over to the lake, then she can sit down
 Output: {"commands":[{"type":"direct_person","who":"Mara","near":"the lake","doing":"sit"}]}
 Message: I want to pelt that monster with a dozen frozen spears whenever I hit F
 Output: {"commands":[{"type":"set_spell","spell":{"element":"ice","key":"f","count":12,"way":"throw","aim":"enemy"}}]}
+Message: I want a tired old sailor with a white beard and a scar by the boat, and make Mara's nose smaller
+Output: {"commands":[{"type":"add_person","who":"sailor","looks":"tired old, a white beard and a scar",
+"near":"the boat"},
+{"type":"direct_person","who":"Mara","looks":"a smaller nose"}]}
+Message: I want a mangy old hound the color of ash with one bone plate down its spine that lunges at me
+Output: {"commands":[{"type":"add_object","kind":"creature","label":"Ash hound","position":[0,0,0],"color":"#77746f",
+"creature":{"kind":"hellhound","spikes":"plates","hair":0.6},"text":"charges"}]}
 Message: set the time of day to night
 Output: {"commands":[{"type":"set_lighting","time_of_day":"night"}]}
-"""
+""".replace("CREATURES", ", ".join(CREATURES))
 
 
 def inline_schema(value: Any, definitions: dict[str, Any]) -> Any:
@@ -168,6 +216,11 @@ def edit_response_schema() -> dict[str, Any]:
     for key in ("oneOf", "anyOf"):
         if key in choices:
             choices[key] = [item for item in choices[key] if item.get("$ref") != "#/$defs/SetParts"]
+    # Nor does it see what only a picked design fills in.
+    for part in ("parts", "glow"):
+        definitions.get("AddObject", {}).get("properties", {}).pop(part, None)
+    # One that the studio has a body for.
+    definitions.get("CreatureLook", {}).get("properties", {})["kind"] = {"enum": list(CREATURES)}
     return inline_schema(schema, definitions)
 
 
@@ -240,10 +293,10 @@ def edit_messages(
         + json.dumps(scene_summary, ensure_ascii=False, separators=(",", ":")),
     ]
     if errors:
-        error_text = "\n".join(f"- {error}" for error in errors[:8])
+        error_text = "\n".join(f"- {error[:240]}" for error in errors[:5])
         user_parts.append(
             "The previous command proposal was rejected. Fix it using the same scene summary.\n"
-            f"Previous output (truncated):\n{(previous_output or '')[:2500]}\n"
+            f"Previous output (truncated):\n{(previous_output or '')[:1200]}\n"
             f"Validation feedback:\n{error_text}"
         )
     user_parts.append('Return only {"commands": [...]} now.')
@@ -268,13 +321,17 @@ def relevant_label_tokens(message: str) -> set[str]:
 
 
 def compact_scene_summary(
-    project: dict[str, Any], message: str, selected_object_id: str | None, maps: dict[str, Any] | None = None
+    project: dict[str, Any], message: str, selected_object_id: str | None, maps: dict[str, Any] | None = None,
+    context: int = 8192,
 ) -> dict[str, Any]:
-    """Summarize a project for command selection without sending its full preview."""
+    """Summarize a project for command selection, in what is left of the model's ``context`` after rules and answer."""
     preview = project.get("preview") or {}
     source_objects = list(preview.get("objects") or [])
-    tokens = relevant_label_tokens(message)
+    asked = space.meant(relevant_label_tokens(message))
     counts: dict[str, int] = {}
+    for obj in source_objects:
+        kind = str(obj.get("kind") or "unknown")
+        counts[kind] = counts.get(kind, 0) + 1
 
     def summary_row(obj: dict[str, Any]) -> dict[str, Any]:
         asset = obj.get("asset") or {}
@@ -297,28 +354,10 @@ def compact_scene_summary(
             row["prop_kind"] = obj["prop_kind"]
         return row
 
-    ranked: list[tuple[int, int, dict[str, Any]]] = []
-    for obj in source_objects:
-        kind = str(obj.get("kind") or "unknown")
-        counts[kind] = counts.get(kind, 0) + 1
-        asset = obj.get("asset") or {}
-        searchable = " ".join(
-            str(value)
-            for value in (
-                obj.get("label", ""),
-                kind,
-                obj.get("prop_kind", ""),
-                asset.get("archetype", ""),
-                (asset.get("params") or {}).get("style", ""),
-            )
-        ).casefold()
-        score = sum(1 for token in tokens if token in searchable)
-        selected = 1 if obj.get("id") == selected_object_id else 0
-        ranked.append((selected, score, summary_row(obj)))
-
-    ranked.sort(key=lambda item: (-item[0], -item[1]))
-    rows = [row for _selected, _score, row in ranked[:80]]
+    wet = bool(asked & space.WATER)
+    most = 20 if wet or len(source_objects) <= space.FEW else 8
     rivers: list[dict[str, Any]] = []
+    banks: list[tuple[float, float]] = []
     for river in preview.get("rivers") or []:
         centerline: list[list[float]] = []
         for point in river.get("points") or []:
@@ -328,9 +367,11 @@ def compact_scene_summary(
                 continue
             if math.isfinite(x) and math.isfinite(z):
                 centerline.append([round(x, 1), round(z, 1)])
-        if len(centerline) > 20:
-            stride = math.ceil((len(centerline) - 1) / 19)
-            centerline = centerline[::stride][:19] + [centerline[-1]]
+        if wet:
+            banks += [(x, z) for x, z in centerline]
+        if len(centerline) > most:
+            stride = math.ceil((len(centerline) - 1) / (most - 1))
+            centerline = centerline[::stride][:most - 1] + [centerline[-1]]
         rivers.append(
             {
                 "id": river.get("id"),
@@ -344,7 +385,12 @@ def compact_scene_summary(
     lighting = blueprint.get("lighting") or {}
     # Only a master has floors to bring in.
     floors = maps["floors"] if maps and maps["master"]["id"] == project.get("id") else []
-    return {
+    turns = [
+        (turn, list(dict.fromkeys(
+            change["object_id"] for change in (turn.get("changes") or []) if change.get("object_id"))))
+        for turn in (project.get("chat_messages") or [])[-4:]
+    ]
+    rest = {
         "project": str(project.get("name") or "Untitled Environment")[:60],
         **({"floors": [{"floor": floor["number"], "name": floor["name"][:60],
                         "in_the_master": floor["state"] in ("in", "changed", "kept"),
@@ -352,22 +398,26 @@ def compact_scene_summary(
         "recent_conversation": [
             {"message": str(turn.get("message") or "")[:300],
              "reply": str(turn.get("reply") or "")[:300],
-             "object_ids": [change["object_id"] for change in (turn.get("changes") or [])
-                            if change.get("object_id")]}
-            for turn in (project.get("chat_messages") or [])[-4:]
+             "object_ids": ids[:8],
+             **({"and_more_objects": len(ids) - 8} if len(ids) > 8 else {})}
+            for turn, ids in turns
         ],
         "object_counts": counts,
-        "objects": rows,
-        "asset_library": [
-            {"id": entry.get("id"), "label": entry.get("label")}
-            for entry in list((project.get("asset_library") or {}).values())[:80]
-        ],
-        "objects_truncated": len(source_objects) > len(rows),
+        "asset_library": _library(project, asked),
         "rivers": rivers,
-        "water_features": (preview.get("water_features") or [])[:64],
-        "spells": preview.get("spells") or [],
-        "atmosphere": preview.get("atmosphere"),
-        "atmosphere_presets": list((preview.get("atmosphere_presets") or {}).keys()),
+        "water_features": [
+            feature if wet or len(preview["water_features"]) <= 2
+            else {key: feature.get(key) for key in ("id", "label", "kind")}
+            for feature in (preview.get("water_features") or [])[:12 if wet else 32]
+        ],
+        "spells": [
+            spell if asked & {
+                "spell", "cast", "press", str(spell.get("element")), *relevant_label_tokens(str(spell.get("name")))}
+            else {key: spell.get(key) for key in ("id", "name", "element", "key")}
+            for spell in preview.get("spells") or []
+        ],
+        "atmosphere": _sky(preview.get("atmosphere"), bool(asked & space.SKY)),
+        "atmosphere_presets": list((preview.get("atmosphere_presets") or {}).keys())[:24],
         "terrain": {
             "preset": terrain.get("preset"),
             "size_m": terrain.get("size_m"),
@@ -379,3 +429,29 @@ def compact_scene_summary(
             "fog": lighting.get("fog"),
         },
     }
+    left = context - space.ANSWER - space.SECOND_TRY - space.AROUND - space.tokens(EDIT_SYSTEM_PROMPT)
+    left -= space.tokens(message) + space.tokens(space.as_json(rest))
+    pinned = [selected_object_id, *(one for _, ids in reversed(turns) for one in ids[:8])]
+    rows, others = space.choose(source_objects, relevant_label_tokens, asked, pinned, banks, summary_row, left)
+    return {**rest, "objects": rows, **({"other_objects": others} if others else {})}
+
+
+def _library(project: dict[str, Any], asked: set[str]) -> list[dict[str, Any]]:
+    """The models somebody saved: all of a few, and of many the ones that a request names."""
+    entries = list((project.get("asset_library") or {}).values())
+    if len(entries) > space.FEW:
+        entries.sort(key=lambda entry: -len(asked & relevant_label_tokens(str(entry.get("label") or ""))))
+    return [{"id": entry.get("id"), "label": str(entry.get("label") or "")[:60]} for entry in entries[:space.FEW]]
+
+
+def _sky(track: dict[str, Any] | None, whole: bool) -> dict[str, Any] | None:
+    """A sky somebody set up by hand. Its changes over time are only given to a request about the sky."""
+    if whole or not track or not track.get("keyframes"):
+        return track
+    still = {key: value for key, value in track.items() if key != "keyframes"}
+    return {**still, "keyframe_count": len(track["keyframes"])}
+
+
+def room_left(messages: list[dict[str, str]], context: int) -> int:
+    """About how many tokens an answer to these messages may still take."""
+    return context - space.AROUND - sum(space.tokens(message["content"]) for message in messages)

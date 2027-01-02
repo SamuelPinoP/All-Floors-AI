@@ -1,7 +1,7 @@
 import type { Preview } from "../types";
 
 /** The parts of the scene that are drawn apart from each other. "world" is everything they stand on. */
-export type ScenePart = "world" | "ground" | "water" | "sky" | "objects";
+export type ScenePart = "world" | "ground" | "grass" | "water" | "sky" | "objects";
 
 const world = ({ terrain: t, water, roads, rivers, lighting }: Preview) => [
   t.size_m, t.resolution, t.water_level_m, t.relief_m, t.seed, t.min_height_m, t.max_height_m, t.heights, t.masks, water, roads, rivers, lighting,
@@ -10,6 +10,7 @@ const world = ({ terrain: t, water, roads, rivers, lighting }: Preview) => [
 const PARTS: Record<ScenePart, (preview: Preview) => unknown[]> = {
   world,
   ground: (preview) => [preview.terrain_material ?? null],
+  grass: (preview) => [preview.grass ?? null],
   water: (preview) => [preview.water_features ?? [], preview.hidden_water_ids ?? []],
   sky: (preview) => [preview.atmosphere ?? null, preview.wind ?? null],
   objects: (preview) => [preview.objects],

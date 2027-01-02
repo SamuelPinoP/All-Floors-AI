@@ -1,6 +1,7 @@
 import type { Preview } from "../../types";
 import type { Lane } from "../streets/roads";
-import { waterLevelAt } from "../water";
+import { standingAt } from "../waters/standing";
+import type { DrawnWater } from "./waterbeds";
 
 type Grid = Pick<Preview["terrain"], "resolution" | "size_m" | "heights">;
 
@@ -11,6 +12,9 @@ export interface GroundShape {
   times: number;
   size: number;
   heights: Float32Array;
+  /** The land before drawn water was dug into it (waterbeds.ts), that water, and how high and how far away it is at each point near it. */
+  dry?: Float32Array;
+  drawn?: { of: string; waters: DrawnWater[]; cells: Map<number, [level: number, beyond: number]> };
   /** The land before the ground under buildings was levelled (pads.ts), which points that changed, and for which buildings. */
   natural?: Float32Array;
   levelled?: number[];
@@ -18,6 +22,8 @@ export interface GroundShape {
   /** The land before roads were laid into it (roadbeds.ts), and the way each of them runs. */
   bare?: Float32Array;
   roads?: { of: string; lanes: Lane[] };
+  /** How high the land around the world is drawn, once it is, and how many metres past the edge people may walk on it. */
+  beyond?: { height: (x: number, z: number) => number; reach: number };
   /** Points that moved since whoever draws this ground last looked. */
   moved: number[];
 }
@@ -120,7 +126,7 @@ function layBeds(heights: Float32Array, side: number, cell: number, preview: Pre
     }
   }
   for (const [index, [beyond, level, width, share]] of near) {
-    const ground = heights[index], standing = waterLevelAt(preview, (index % side) * cell - half, Math.floor(index / side) * cell - half);
+    const ground = heights[index], standing = standingAt(preview, (index % side) * cell - half, Math.floor(index / side) * cell - half);
     if (beyond <= 0) {
       // Something was built across the river here.
       if (beyond < -0.7 * apart && ground > level + 0.5) continue;

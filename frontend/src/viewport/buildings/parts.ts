@@ -1,3 +1,4 @@
+import type { Rect } from "./cuts";
 import * as THREE from "three";
 import { HOME_MARGIN, ROOM } from "./materials";
 import type { Hole } from "./frames";
@@ -27,7 +28,8 @@ export function wall(side: Side, u0: number, v0: number, u1: number, v1: number,
     }
     side.quad(from, low, u1, high, look);
   }
-  for (const { u0: a, v0: low, u1: b, v1: high } of holes) {
+  // With nothing behind it, as at the back of a wall whose front is cut right through, a hole has no sides of its own.
+  if (deep > 0) for (const { u0: a, v0: low, u1: b, v1: high } of holes) {
     const { at } = { at: side.at.bind(side) }, shape = side.shape;
     shape.face([at(a, low, 0), at(a, low, -deep), at(a, high, -deep), at(a, high, 0)], jamb, [[a, low], [a + deep, low], [a + deep, high], [a, high]]);
     shape.face([at(b, low, -deep), at(b, low, 0), at(b, high, 0), at(b, high, -deep)], jamb, [[b - deep, low], [b, low], [b, high], [b - deep, high]]);
@@ -192,7 +194,12 @@ export function hipRoof(shape: Shape, { x, z, w, d, eave, rise, over }: Pitch, t
     const a = corner[i], b = corner[(i + 1) % 4], down = (p: Point): Point => [p[0], p[1] - thick, p[2]];
     shape.face([down(a), down(b), b, a], trim);
   }
-  shape.face([corner[3], corner[2], corner[1], corner[0]].map(([px, , pz]) => [px, low - thick, pz]) as [Point, Point, Point, Point], trim);
+  // Closed from below as far as the walls. Further in it would hang under the ceiling of the rooms.
+  const inner: Array<[number, number]> = [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([sx, sz]) => [x + sx * (w / 2 - 0.12), z + sz * (d / 2 - 0.12)]);
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4, [a, b] = [corner[i], corner[j]], y = low - thick;
+    shape.face([[b[0], y, b[2]], [a[0], y, a[2]], [inner[i][0], y, inner[i][1]], [inner[j][0], y, inner[j][1]]], trim);
+  }
   return low;
 }
 
@@ -213,10 +220,17 @@ export function chimney(shape: Shape, x: number, z: number, from: number, to: nu
   for (const side of [-0.16, 0.16]) shape.post(x + side, to, to + 0.32, z, 0.10, paint("plain", "#a5674a"), 8, 0.085);
 }
 
+/** What is left of a rectangle with a hole in it. */
+export function around(whole: Rect, hole: Rect | null): Rect[] {
+  if (!hole) return [whole];
+  const middle = { ...whole, z0: Math.max(whole.z0, hole.z0), z1: Math.min(whole.z1, hole.z1) };
+  return [{ ...whole, z1: middle.z0 }, { ...whole, z0: middle.z1 }, { ...middle, x1: hole.x0 }, { ...middle, x0: hole.x1 }].filter(({ x0, x1, z0, z1 }) => x1 - x0 > 0.001 && z1 - z0 > 0.001);
+}
+
 /** A flat roof with a low wall around it. */
-export function flatRoof(shape: Shape, x: number, z: number, w: number, d: number, y: number, parapet: number, look: Paint, cap: Paint) {
-  const t = 0.24, hw = w / 2, hd = d / 2;
-  shape.face([[x - hw, y, z + hd], [x + hw, y, z + hd], [x + hw, y, z - hd], [x - hw, y, z - hd]], paint("gravel", "#a7a49b"), [[x - hw, -z - hd], [x + hw, -z - hd], [x + hw, -z + hd], [x - hw, -z + hd]]);
+export function flatRoof(shape: Shape, x: number, z: number, w: number, d: number, y: number, parapet: number, look: Paint, cap: Paint, hole: Rect | null = null) {
+  const t = 0.24, hw = w / 2, hd = d / 2, gravel = paint("gravel", "#a7a49b");
+  for (const { x0, x1, z0, z1 } of around({ x0: x - hw, x1: x + hw, z0: z - hd, z1: z + hd }, hole)) shape.face([[x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0]], gravel, [[x0, -z1], [x1, -z1], [x1, -z0], [x0, -z0]]);
   if (parapet <= 0) return;
   const top = y + parapet;
   shape.box(x - hw, y, z + hd - t, x + hw, top, z + hd, look, { top: false });
@@ -228,6 +242,14 @@ export function flatRoof(shape: Shape, x: number, z: number, w: number, d: numbe
   shape.box(x - hw - e, top, z - hd - e, x + hw + e, high, z - hd + t + e, cap, { bottom: true });
   shape.box(x - hw - e, top, z - hd + t + e, x - hw + t + e, high, z + hd - t - e, cap, { bottom: true });
   shape.box(x + hw - t - e, top, z - hd + t + e, x + hw + e, high, z + hd - t - e, cap, { bottom: true });
+}
+
+/** Machines that cool a building, on a roof that people walk on. */
+export function coolers(shape: Shape, { units }: { units: Rect[] }, y: number, fine: number, high = 0.98) {
+  for (const { x0, x1, z0, z1 } of units) {
+    shape.box(x0, y + 0.12, z0, x1, y + high, z1, paint("seam", "#c3c7c9"), { bottom: true });
+    if (fine > 0) shape.post((x0 + x1) / 2, y + high, y + high + 0.06, (z0 + z1) / 2, 0.34, DARK, 10);
+  }
 }
 
 /** Air conditioning, a stair head and panels, so a roof seen from above isn't empty. */

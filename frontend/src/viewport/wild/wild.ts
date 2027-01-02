@@ -1,13 +1,15 @@
 import * as THREE from "three";
 import type { Preview } from "../../types";
-import { barkGrain, type Growing } from "../forest";
+import { barkGrain, type Growing, type TreeLooks } from "../forest";
 import type { Quality } from "../quality";
 import { landsOf } from "../lands";
+import type { SurfacePictures } from "../surfacePictures";
 import { GROUND_SURFACES, type TerrainSurface } from "../terrainSurface";
 import type { BarkKind, TreeDetail, TreeKind } from "../treeShapes";
 import type { Copy } from "../models/copies";
 import { Sculpted } from "../scenery/rocks";
 import { fallenCopy, fallenModel, type FallenModel } from "./fallen";
+import { WildModels, wildNodes, type WildModel } from "./wildModels";
 import { LYING, WildBlocks, wildThings, type WildThing } from "./places";
 import { LOG, RIBS, wildShape } from "./shapes";
 
@@ -157,7 +159,7 @@ export class Wild extends THREE.Object3D {
       Object.assign(shader.uniforms, surface?.uniforms, { wildMoss: skin === "drift" ? { value: 0 } : moss });
       shader.vertexShader = VERTEX + shader.vertexShader.replace("#include <begin_vertex>", `${PLACE} vSkin = uv;`);
       shader.fragmentShader = (quality.detailedGround ? "#define GROUND_DETAILED\n" : "") + GROUND_SURFACES + code + shader.fragmentShader
-        .replace("#include <map_fragment>", "diffuseColor.rgb = wildSurface(length(vViewPosition), vColor);")
+        .replace("#include <map_fragment>", "diffuseColor.rgb = wildSurface(length(vViewPosition), vColor.rgb);")
         .replace("#include <color_fragment>", "")
         .replace("#include <roughnessmap_fragment>", "float roughnessFactor = groundRough;")
         .replace("#include <normal_fragment_maps>", "normal = normalize((viewMatrix * vec4(groundNormal, 0.0)).xyz);")
@@ -215,6 +217,21 @@ export class Wild extends THREE.Object3D {
     }
   }
 
+  /** Everything that is drawn here and in the forest without a sculpted model, for a file. */
+  models(looks: TreeLooks, wood: (kind: BarkKind) => SurfacePictures): WildModel[] {
+    const made = new WildModels(looks, wood);
+    return [
+      ...this.items.filter(({ sculpted }) => !sculpted || !this.fallen?.has(sculpted.model)).map((item) => made.thing(item)),
+      ...this.growing.map((bush) => made.bush(bush)),
+    ];
+  }
+
+  /** Sculpted trunks, stumps and branches for a file, one node each. */
+  sculpted(): THREE.Mesh[] { return this.fallen?.copies() ?? []; }
+
+  /** Everything wild for a file that holds a whole world. */
+  nodes(...looks: Parameters<Wild["models"]>): THREE.Object3D[] { return [...this.sculpted(), ...wildNodes(this.models(...looks))]; }
+
   /** Call once per frame. Returns true when things changed their detail. */
   update(camera: THREE.Vector3): boolean {
     const sculpted = this.fallen?.update(camera) ?? false;
@@ -268,7 +285,7 @@ function itemOf(thing: WildThing): Item {
     tint.set("#5d7a45").lerp(new THREE.Color("#7d8f5a"), tone);
     wide = body === "barrel" ? size : size * 0.4;
   } else wide = size * 0.4;
-  if (kind === "log" || kind === "stump") tint.set(TINTS[BARK[thing.tree]]).multiplyScalar(0.8 + tone * 0.4);
+  if (kind === "log" || kind === "stump" || kind === "branch") tint.set(TINTS[BARK[thing.tree]]).multiplyScalar(0.8 + tone * 0.4);
   if (kind === "driftwood") tint.set("#8d8172").lerp(new THREE.Color("#a59a8b"), tone);
   return { sculpted, body, skin, shape: thing.shape, at, matrix: new THREE.Matrix4().compose(at, place, scale), tint, wide };
 }

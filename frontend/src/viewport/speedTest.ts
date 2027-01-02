@@ -8,6 +8,8 @@ export interface SpeedResult {
   /** Frames per second on average, and in the slowest hundredth of the frames. The screen's own rate is the ceiling. */
   fps: number;
   slowest: number;
+  /** The longest that one picture stood still, in milliseconds. An average hides it, but people feel it. */
+  longest: number;
   /** Milliseconds the graphics card worked on a frame: the middle one and the slowest twentieth. Null where the browser doesn't tell. */
   gpu: number | null;
   gpuSlow: number | null;
@@ -16,41 +18,53 @@ export interface SpeedResult {
   calls: number;
 }
 
-/** Seconds of a test: once around the world, then a look around at eye height. */
-export const TEST_SECONDS = 12;
+/** Seconds of a test: once around the world, right across it while looking about, then a look around at eye height. */
+export const TEST_SECONDS = 15;
 /** Frames at the start that don't count: shaders and pictures are still being made. */
 const WARM_UP = 1.5;
 
+/** A picture that stands longer than this, in milliseconds, is felt as a stutter: two turns of a screen with 60 pictures a second. */
+const STILL = 34;
+
 const at = (sorted: number[], share: number) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * share))];
 
-export function summary(frames: number[], gpu: number[]): Pick<SpeedResult, "fps" | "slowest" | "gpu" | "gpuSlow" | "frames"> {
+export function summary(frames: number[], gpu: number[]): Pick<SpeedResult, "fps" | "slowest" | "longest" | "gpu" | "gpuSlow" | "frames"> {
   const times = [...frames].sort((a, b) => a - b), work = [...gpu].sort((a, b) => a - b), total = times.reduce((sum, time) => sum + time, 0);
   const slow = times.slice(Math.floor(times.length * 0.99)), round = (value: number) => Math.round(value * 10) / 10;
   return {
     frames: times.length,
     fps: total ? round(times.length * 1000 / total) : 0,
     slowest: slow.length ? round(slow.length * 1000 / slow.reduce((sum, time) => sum + time, 0)) : 0,
+    longest: times.length ? Math.round(times[times.length - 1]) : 0,
     gpu: work.length ? round(at(work, 0.5)) : null,
     gpuSlow: work.length ? round(at(work, 0.95)) : null,
   };
 }
 
 /** What a result means for playing, in a sentence. */
-export function verdict({ fps, slowest, level }: Pick<SpeedResult, "fps" | "slowest" | "level">): { tone: "good" | "plain" | "warn"; text: string } {
-  if (fps >= 55 && slowest >= 30) return { tone: "good", text: "This world is smooth on this PC." };
+export function verdict({ fps, slowest, longest, level }: Pick<SpeedResult, "fps" | "slowest" | "longest" | "level">): { tone: "good" | "plain" | "warn"; text: string } {
+  if (fps >= 55 && slowest >= 30 && longest <= STILL) return { tone: "good", text: "This world is smooth on this PC." };
+  if (fps >= 55) return { tone: "plain", text: `This world is fast on this PC, but the picture stands still for up to ${longest} ms now and then.` };
   if (fps >= 30) return { tone: "plain", text: "This world is playable on this PC, with some slower moments." };
   return { tone: "warn", text: level === "low" ? "This world is heavy for this PC, even at the lowest picture quality." : "This world is heavy for this PC. A lower picture quality will make it smoother." };
 }
 
 /** Where the camera is after a share of the test. The same world always gets the same flight. */
 export function flight(share: number, from: THREE.Vector3, target: THREE.Vector3, spot: { x: number; y: number; z: number; yaw: number }) {
-  if (share < 0.6) {
-    const turn = share / 0.6 * Math.PI * 2, arm = from.clone().sub(target).applyAxisAngle(new THREE.Vector3(0, 1, 0), turn);
+  if (share < 0.35) {
+    const turn = share / 0.35 * Math.PI * 2, arm = from.clone().sub(target).applyAxisAngle(new THREE.Vector3(0, 1, 0), turn);
     // In towards the middle and out again.
     arm.multiplyScalar(1 - 0.45 * Math.sin(turn / 2) ** 2);
     return { position: target.clone().add(arm), target: target.clone() };
   }
-  const yaw = spot.yaw + (share - 0.6) / 0.4 * Math.PI * 2, position = new THREE.Vector3(spot.x, spot.y + 1.75, spot.z);
+  if (share < 0.7) {
+    // As people fly with the right button held: straight across, looking left and right on the way.
+    const way = (share - 0.35) / 0.35, across = from.clone().sub(target), ahead = Math.atan2(-across.x, -across.z);
+    const position = target.clone().addScaledVector(across, 1 - way * 2), yaw = ahead + Math.sin(way * Math.PI * 6) * 1.6;
+    position.y = target.y + Math.max(12, across.y * 0.6);
+    return { position, target: position.clone().add(new THREE.Vector3(Math.sin(yaw) * 60, -14, Math.cos(yaw) * 60)) };
+  }
+  const yaw = spot.yaw + (share - 0.7) / 0.3 * Math.PI * 2, position = new THREE.Vector3(spot.x, spot.y + 1.75, spot.z);
   return { position, target: position.clone().add(new THREE.Vector3(-Math.sin(yaw) * 10, -0.6, -Math.cos(yaw) * 10)) };
 }
 

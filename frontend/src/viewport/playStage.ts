@@ -1,14 +1,16 @@
 import type * as THREE from "three";
 import type { Preview, SceneObject } from "../types";
-import { changing, GameWorld, type GameState, type Host, type Live, type PlayerState } from "../engine/gameWorld";
+import { changing, GameWorld, type GameState, type Host, type Live, type PlayerState, type Sounding } from "../engine/gameWorld";
 import { Fight, type Look, type Place } from "../engine/fight";
 import type { Ground, Physics } from "../engine/physics";
 import { loadRapier } from "../engine/rapier";
 import { LiveObjects, type Drawn } from "./liveObjects";
 import { standOn } from "./buildings/buildings";
 import { doorObjects, doorOf } from "./buildings/doors";
+import { findObjects } from "./buildings/finds";
+import { liftObjects } from "./buildings/lifts";
 import { isAjar, OpenDoors } from "./buildings/openDoors";
-import { insideOf } from "./buildings/rooms";
+import { hollowOf, insideOf } from "./buildings/rooms";
 import { shapeOf } from "./ground/shape";
 import { groundHeight } from "./playWorld";
 import type { Walker } from "./walker";
@@ -33,8 +35,8 @@ function onStreets(preview: Preview, streets: Streets): Preview {
   return { ...preview, objects };
 }
 
-/** Every door of every building is one more object that a game can open. */
-const withDoors = (preview: Preview): Preview => ({ ...preview, objects: [...preview.objects, ...preview.objects.flatMap(doorObjects)] });
+/** Every door of every building is one more object that a game can open, and so is what waits inside it. */
+const withDoors = (preview: Preview): Preview => ({ ...preview, objects: [...preview.objects, ...preview.objects.flatMap(doorObjects), ...preview.objects.flatMap(findObjects), ...preview.objects.flatMap((object) => liftObjects(object, insideOf(object)))] });
 
 /** The boulders and the small things around streets, as boxes a little narrower than they are, because they are round. */
 function lying(preview: Preview, height: (x: number, z: number) => number): NonNullable<Ground["lying"]> {
@@ -45,17 +47,20 @@ function lying(preview: Preview, height: (x: number, z: number) => number): NonN
   ];
 }
 
-/** The boxes of a building that can be walked into, where they stand in the world. */
-function solids(object: SceneObject): NonNullable<Ground["lying"]> | null {
-  const inside = insideOf(object), { position: [x, y, z], rotation_y: turn } = object, cos = Math.cos(turn), sin = Math.sin(turn);
-  return inside && [...inside.blocks, ...inside.floors].map(({ x0, y0, z0, x1, y1, z1 }) => {
+/** The boxes of a building that can be walked into, or of a wall with an opening, where they stand in the world. */
+function solids(object: SceneObject, loose: SceneObject[]): NonNullable<Ground["lying"]> | null {
+  const inside = hollowOf(object), { position: [x, y, z], rotation_y: turn } = object, cos = Math.cos(turn), sin = Math.sin(turn);
+  if (!inside) return null;
+  // Nothing that starts on the street gets upstairs, so there the floors above are one block.
+  const [w, , d] = object.size, high = loose.some(({ position: at }) => at[1] > y + 2 && Math.hypot(at[0] - x, at[2] - z) < Math.hypot(w, d) / 2 + 1);
+  return [...(high ? inside.blocks : inside.street ?? inside.blocks), ...inside.floors].map(({ x0, y0, z0, x1, y1, z1 }) => {
     const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
     return { foot: [x + cos * mx + sin * mz, y + y0, z - sin * mx + cos * mz], size: [x1 - x0, y1 - y0, z1 - z0], turn };
   });
 }
 
 /** Whether there is anybody to fight, or anything to fight with. */
-const fights = ({ objects, spells }: Preview) => Boolean(spells?.length) || objects.some(({ parts }) => parts?.foe);
+const fights = ({ objects, spells }: Preview) => Boolean(spells?.length) || objects.some(({ parts }) => parts?.foe || parts?.ally);
 
 /** A world while it's played: the rules that run in it, and the objects they move. */
 export class PlayStage {
@@ -89,7 +94,7 @@ export class PlayStage {
     this.game = new GameWorld(preview.objects, host);
     const moving = changing(preview.objects), all = [...this.game.live.values()], lives = all.filter(({ home }) => moving.has(home.id) && draws(home) && !doorOf(home.id));
     this.apart = new Set(lives.map(({ home }) => home.id));
-    this.objects = new LiveObjects(lives.filter(({ foe }) => !foe), draw, glow());
+    this.objects = new LiveObjects(lives.filter(({ foe }) => !foe || foe.stiff), draw, glow());
     this.doors = new OpenDoors(all.filter(({ home }) => doorOf(home.id)), leaves.draw, (id, hidden) => {
       leaves.hide(id, hidden);
       this.swung?.(this.game.live.get(id)!.object, hidden);
@@ -103,12 +108,12 @@ export class PlayStage {
     try {
       const [library, { Physics }] = await Promise.all([loadRapier(), import("../engine/physics")]);
       if (this.over) return;
-      const { terrain } = this.preview, streets = this.streets.shape(), land = shapeOf(terrain);
+      const { terrain } = this.preview, loose = this.preview.objects.filter(({ parts }) => parts?.body), streets = this.streets.shape(), land = shapeOf(terrain);
       const height = (x: number, z: number) => Math.max(groundHeight(terrain, x, z), this.streets.at(x, z)?.y ?? -Infinity);
       this.physics = new Physics(library, this.game, this.preview.objects, {
         size: terrain.size_m, resolution: land?.side ?? terrain.resolution, heights: land?.heights ?? terrain.heights,
         streets: streets?.index ? { corners: new Float32Array(streets.getAttribute("position").array), triangles: new Uint32Array(streets.index.array) } : null,
-        height, water: (x, z) => waterLevelAt(this.preview, x, z), lying: lying(this.saved, height), hollow: solids,
+        height, water: (x, z) => waterLevelAt(this.preview, x, z), lying: lying(this.saved, height), hollow: (object) => solids(object, loose),
       });
       this.physics.onKnock = ({ object }, force) => this.knock?.(object, force);
     } catch (reason) {
@@ -116,7 +121,7 @@ export class PlayStage {
     }
   }
 
-  static needed = (preview: Preview) => preview.objects.some((object) => { const { parts } = object; return parts && (parts.motion || parts.light || parts.item || parts.body || parts.rules?.length) || insideOf(object); }) || fights(preview);
+  static needed = (preview: Preview) => preview.objects.some((object) => { const { parts } = object; return parts && (parts.motion || parts.light || parts.item || parts.body || parts.sound || parts.rules?.length) || hollowOf(object); }) || fights(preview);
 
   /** The world with everything where it is now, to walk through. */
   get world(): Preview {
@@ -142,6 +147,7 @@ export class PlayStage {
     return this.objects.update(eye) || doors || settled;
   }
 
+  sounding(): Sounding[] { return this.game.sounding(); }
   usable(): Live | null { return this.game.usable(); }
   /** The doors of buildings that are closed. */
   get closed(): SceneObject[] { return [...this.game.live.values()].filter((live) => doorOf(live.home.id) && !isAjar(live)).map(({ home }) => home); }

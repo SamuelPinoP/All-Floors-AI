@@ -1,0 +1,26 @@
+.breath,
+.breath__keys {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-m);
+  background: var(--surface-glass);
+  color: var(--text-1);
+  font-weight: var(--weight-medium);
+}
+
+.breath__bar {
+  width: 10rem;
+  height: 0.375rem;
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+}
+
+.breath__left {
+  fill: var(--accent);
+}
+
+.breath[data-low] .breath__left {
+  fill: var(--bad);
+}

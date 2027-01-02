@@ -1,7 +1,8 @@
 import * as THREE from "three";
+import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { GROUND_MEADOW, GROUND_NOISE, GROUND_VARIES } from "../terrainSurface";
 import { WIND_GLSL } from "../wind";
-import { DICE_GLSL } from "./places";
+import { BLADE, DICE_GLSL } from "./places";
 
 /** What every plant's vertex program starts with: its place from the pictures of places.ts, and what bends it. */
 export const PLANT = /* glsl */ `
@@ -49,6 +50,12 @@ export const PLANT = /* glsl */ `
   }
   // From 0 to 1: whether it grows here, and how far it has shrunk towards the end of its reach.
   float coverGrow() { return smoothstep(0.0, 0.18, max(coverDice.z, 0.002) * (coverRoom / coverNeed - 1.0)); }
+  // A flower's own colour, or the one that somebody chose for the flowers here (places.ts).
+  vec3 coverPetals3(vec3 usual) {
+    if (coverKind.y < 0.5) return usual;
+    int packed3 = int(coverKind.y - 0.5);
+    return pow(vec3(packed3 % 256, packed3 / 256 % 256, packed3 / 65536) / 255.0, vec3(2.2));
+  }
   vec2 coverSway(float height) {
     float flutter = sin(windTime * 5.0 + coverDice.w * 40.0 + coverRoot.x) * 0.05;
     return windDirection * windStrength * height * (0.10 + windGust(coverRoot.xz, windTime, windDirection) + flutter);
@@ -107,19 +114,19 @@ function shape(position: number[], index: number[]) {
 
 /** Three sorts of grass: soft meadow grass, broad arching blades, and fine upright bunches. */
 export const GRASS = /* glsl */ `
-  uniform float coverTall, coverWide;
+  uniform float coverTall, coverWide, coverLoose;
   void coverVertex(out vec3 point, out vec3 facing) {
     coverSpot();
     float grow = coverGrow();
     point = coverRoot; facing = coverUp; vCover = vec3(0.0);
     if (grow <= 0.0) return;
     float t = position.y, dry = coverKind.w;
-    int sort = int(coverKind.x + 0.5);
+    int sort = int(coverKind.x + 0.05);
     vec4 dice = coverRandom(coverId * 1.7 + position.z * vec2(13.7, 31.1) + coverSalt);
     // How tall, how wide and how far it arches.
     vec3 build = sort == 1 ? vec3(1.14, 1.75, 1.0) : sort == 2 ? vec3(0.74, 0.62, 0.42) : vec3(1.0, 1.0, 0.68);
     float turn = dice.x * 6.2831, lush = smoothstep(0.30, 0.70, coverLocal * 0.6 + coverBroad * 0.4);
-    vec2 aim = vec2(cos(turn), sin(turn)), offset = aim * coverGap * 0.75 * sqrt(dice.y);
+    vec2 aim = vec2(cos(turn), sin(turn)), offset = aim * coverGap * 0.75 * coverLoose * sqrt(dice.y);
     float height = coverTall * build.x * coverKind.y * mix(0.50, 1.0, lush) * mix(0.55, 1.18, dice.z) * mix(0.35, 1.0, grow), pressed;
     vec3 root = coverRoot + vec3(offset.x, -dot(coverUp.xz, offset) / coverUp.y - 0.02, offset.y);
     vec2 lean = normalize(aim + vec2(cos(coverKind.z), sin(coverKind.z)) * 0.8 + 0.001);
@@ -138,7 +145,7 @@ export const GRASS = /* glsl */ `
     // Turned a little towards you, or half of all blades would be seen from their edge.
     side = normalize(side * (dot(side, wide) < 0.0 ? -1.0 : 1.0) + wide * 0.55 + 0.001);
     // Never thinner than about a pixel, so far grass doesn't flicker.
-    float width = max(coverWide * build.y * mix(0.75, 1.2, dice.y), coverAway * 0.0011) * (1.0 - pow(t, 2.3)) * mix(0.68, 1.0, smoothstep(0.0, 0.3, t));
+    float width = max(coverWide * build.y * mix(0.75, 1.2, dice.y) * (1.0 + fract(coverKind.x + 0.01) * 1.6), coverAway * 0.0011) * (1.0 - pow(t, 2.3)) * mix(0.68, 1.0, smoothstep(0.0, 0.3, t));
     vec3 across = vec3(side.x, 0.0, side.y);
     point += across * position.x * width;
     float near = 1.0 - smoothstep(5.0, 24.0, coverAway);
@@ -150,8 +157,11 @@ export const GRASS = /* glsl */ `
     vec3 high = sort == 1 ? vec3(0.51, 0.68, 0.29) : sort == 2 ? vec3(0.74, 0.76, 0.40) : vec3(0.64, 0.75, 0.28);
     vec3 tone = mix(low, high, t * 0.75 + dice.z * 0.25) * coverTint * groundMeadow(coverBroad, coverLocal);
     // Dry tips in dry places, and some dead blades everywhere.
-    tone = mix(tone, vec3(0.70, 0.61, 0.38), max(step(0.95 - dry * 0.32, dice.w) * 0.9, dry * mix(0.35, 0.75, smoothstep(0.2, 1.0, t))));
-    vCover = tone * tone * mix(0.30, 1.0, smoothstep(0.0, 0.60, t)) * (0.88 + coverBroad * 0.24) * mix(0.86, 1.14, fract(coverKind.z * 3.7));
+    vec3 own = coverTint * vec3(${BLADE.join(", ")}), straw = mix(vec3(0.70, 0.61, 0.38), mix(vec3(dot(own, vec3(0.3, 0.6, 0.1))), own, 0.6) * 1.1 + 0.10, coverGreen);
+    tone = mix(tone, straw, max(step(0.95 - dry * 0.32, dice.w) * 0.9, dry * mix(0.35, 0.75, smoothstep(0.2, 1.0, t))));
+    vCover = tone * tone * mix(0.30, 1.0, smoothstep(0.0, 0.60, t)) * (0.88 + coverBroad * 0.24) * mix(0.86, 1.14, fract(coverKind.z * 3.7))
+      // Blades with short turf between them are no lighter than that turf.
+      * mix(0.38, 1.0, coverLoose);
     vBlade = vec4(position.x, t, near, mix(1.0, 0.35, dry));
   }
 `;
@@ -239,7 +249,7 @@ export const STALK = /* glsl */ `
     if (grow <= 0.0) return;
     vec4 dice = coverRandom(coverId * 2.7 + coverSalt * 1.3);
     bool loose = coverKind.x > 0.5;
-    float turn = dice.x * 6.2831, height = coverTall * mix(1.35, 2.05, dice.y) * mix(0.4, 1.0, grow), pressed;
+    float turn = dice.x * 6.2831, height = coverTall * coverKind.y * mix(1.35, 2.05, dice.y) * mix(0.4, 1.0, grow), pressed;
     vec2 aim = vec2(cos(turn), sin(turn)), push = coverSway(height) * 1.05 + coverPush(coverRoot.xz, height, pressed);
     height *= 1.0 - pressed * 0.5;
     vec2 tip = aim * height * mix(0.05, 0.30, dice.z) + push;
@@ -261,7 +271,7 @@ export const STALK = /* glsl */ `
       float reach = loose ? mix(0.052, 0.010, position.y) * mix(0.5, 1.0, fract(round3 * 0.37)) : 0.0035 * sin(min(1.0, position.y * 0.9 + 0.12) * 3.0);
       vec3 seat = point + out3 * reach - (loose ? vec3(0.0, reach * 0.55, 0.0) : vec3(0.0));
       vec3 grain = loose ? normalize(out3 * 0.5 + along * 0.2 - vec3(0.0, 0.9, 0.0)) : normalize(along + out3 * 0.55);
-      float span = max(loose ? 0.015 : 0.012, coverAway * 0.0011), wide = max(span * 0.24, coverAway * 0.0006);
+      float span = max(loose ? 0.009 : 0.012, coverAway * 0.0011), wide = max(span * 0.26, coverAway * 0.0006);
       vec3 cross3 = normalize(cross(grain, vec3(look.x, 0.3, look.y)));
       int corner = int(position.x + 0.5);
       point = seat + (corner == 0 ? vec3(0.0) : corner == 1 ? grain * span * 0.45 + cross3 * wide : corner == 2 ? grain * span : grain * span * 0.45 - cross3 * wide);
@@ -324,7 +334,7 @@ export const FLOWER = /* glsl */ `
       point = seat + (east * position.x + north * position.z + axis * position.y * cup) * size;
       if (kind > 2 && part.x > 1.5) point = seat;
       facing = normalize(axis + coverSun * 0.35);
-      vec3 own = coverPetals[min(kind, 3)] * (0.86 + dice.w * 0.22);
+      vec3 own = coverPetals3(coverPetals[min(kind, 3)]) * (0.86 + dice.w * 0.22);
       vCover = part.x < 1.5 ? own * mix(0.7, 1.0, length(position.xz)) : kind == 2 ? vec3(0.05, 0.05, 0.04) : kind == 1 ? own * vec3(0.9, 0.75, 0.6) : vec3(0.80, 0.50, 0.04);
     }
   }
@@ -347,6 +357,25 @@ export function fern(fronds: number): THREE.BufferGeometry {
   return shape(position, index);
 }
 
+/** The same fronds close by: a stem with leaflets of their own, longest below the middle and swept towards the tip. */
+export function leafyFern(fronds: number, pairs: number): THREE.BufferGeometry {
+  const position: number[] = [], index: number[] = [];
+  for (let frond = 0; frond < fronds; frond++) {
+    let row = position.length / 3;
+    for (let i = 0; i <= 6; i++, row += 2) {
+      position.push(-0.03 * (1.1 - i / 6), i / 6, frond, 0.03 * (1.1 - i / 6), i / 6, frond);
+      if (i) index.push(row - 2, row - 1, row, row - 1, row + 1, row);
+    }
+    for (let i = 0; i < pairs; i++) for (const side of [-1, 1]) {
+      const t = 0.14 + 0.84 * (i + (side > 0 ? 0.5 : 0)) / pairs, long = Math.sin(Math.min(1, (t - 0.05) * 1.12) ** 0.72 * Math.PI) * 1.12 + 0.05, wide = 0.40 / pairs, sweep = 0.055 * long, first = position.length / 3;
+      // Foot, front, tip and back, with a lobe on each side of the middle.
+      for (const [out, along] of [[0, -0.5], [0, 0.5], [0.34, 1], [0.70, 0.62], [1, 0], [0.70, -0.62], [0.34, -1]]) position.push(side * long * out, t + sweep * out * out + wide * along, frond);
+      for (let k = 1; k < 6; k++) index.push(first, first + k, first + k + 1);
+    }
+  }
+  return shape(position, index);
+}
+
 export const FERN = /* glsl */ `
   uniform float coverFronds;
   void coverVertex(out vec3 point, out vec3 facing) {
@@ -363,8 +392,8 @@ export const FERN = /* glsl */ `
     float rise = reach * (1.25 * t - 0.95 * t * t) * (1.0 - pressed * 0.7);
     point = coverRoot + vec3(bend.x, rise - dot(coverUp.xz, bend) / coverUp.y * 0.6, bend.y);
     point += vec3(-aim.y, 0.0, aim.x) * position.x * reach * 0.20;
-    point.y -= abs(position.x) * reach * 0.05;
-    facing = normalize(coverUp + vec3(aim.x, 0.0, aim.y) * 0.25 + coverSun * 0.35);
+    point.y -= position.x * position.x * reach * 0.07;
+    facing = normalize(coverUp + vec3(aim.x, 0.0, aim.y) * 0.25 + vec3(-aim.y, 0.0, aim.x) * position.x * 0.45 + coverSun * 0.2);
     vec3 tone = mix(vec3(0.27, 0.40, 0.14), vec3(0.47, 0.62, 0.22), t * 0.7 + dice.z * 0.3) * mix(1.0, 0.82, abs(position.x) * 0.5) * coverTint;
     vCover = tone * tone * mix(0.35, 1.0, smoothstep(0.0, 0.5, t));
   }
@@ -395,11 +424,61 @@ export const STONE = /* glsl */ `
     facing = normalize(mix(normalAt, normalize(body), 0.4));
     vec3 tone = mix(vec3(0.42, 0.40, 0.375), vec3(0.64, 0.615, 0.575), dice.w * 0.7 + stoneBump(way * 2.0, seed) * 0.3) * coverTint;
     tone = mix(tone, vec3(0.40, 0.43, 0.24), smoothstep(0.45, 0.95, facing.y) * smoothstep(0.35, 0.6, coverLocal) * 0.35 * coverGreen);
+    // Under trees moss creeps over the top of a stone and down into its dents.
+    float moss = smoothstep(0.25, 0.75, coverKind.x) * smoothstep(0.05, 0.55, facing.y + stoneBump(way * 1.6, seed + 5.0) * 0.9 + (dice.y - 0.5) * 0.7);
+    tone = mix(tone, mix(vec3(0.27, 0.38, 0.12), vec3(0.46, 0.56, 0.19), groundNoise(way.xz * 9.0 + seed)), moss * 0.92);
     vCover = tone * tone * mix(0.5, 1.0, smoothstep(-0.5, 0.3, way.y));
   }
 `;
 
 /** Reeds: tall leaves, and stems with a brown head. The first stalk of each clump has the head. */
+/** Lumps of soil and small stones: each is a ball, and how far its points lie from the middle says which of them it is. The first two can be large. `details` is how finely each is made. */
+export function crumbs(details: readonly number[]): THREE.BufferGeometry {
+  const position: number[] = [], index: number[] = [];
+  details.forEach((detail, one) => {
+    const ball = mergeVertices(new THREE.IcosahedronGeometry(1, detail).deleteAttribute("uv").deleteAttribute("normal")), corners = ball.getAttribute("position"), first = position.length / 3;
+    for (let i = 0; i < corners.count; i++) position.push(corners.getX(i) * (one + 1), corners.getY(i) * (one + 1), corners.getZ(i) * (one + 1));
+    for (const corner of ball.index!.array) index.push(first + corner);
+  });
+  return shape(position, index);
+}
+
+export const CRUMB = /* glsl */ `
+  float crumbBump(vec3 way, vec2 seed) { return groundNoise(way.xy * 2.1 + seed) + groundNoise(way.yz * 2.1 + seed.yx + 9.0) - 1.0; }
+  void coverVertex(out vec3 point, out vec3 facing) {
+    coverSpot();
+    float grow = coverGrow();
+    point = coverRoot; facing = coverUp; vCover = vec3(0.0);
+    if (grow <= 0.0) return;
+    float which = floor(length(position) - 0.5);
+    vec3 way = normalize(position);
+    vec4 dice = coverRandom(coverId * 3.1 + which * vec2(17.3, 7.9) + coverSalt), roll = coverRandom(coverId * 6.3 + which * vec2(3.7, 29.1) + coverSalt);
+    // Most are tiny, a few are as large as a walnut. About one in three is a pebble, the rest is soil that holds together.
+    bool stone3 = roll.x < 0.34;
+    float size = (which < 1.5 ? mix(0.0040, stone3 ? 0.014 : 0.019, dice.x * dice.x * dice.x) : mix(0.0020, 0.0062, dice.x * dice.x)) * mix(0.6, 1.0, grow), turn = dice.y * 6.2831;
+    vec2 seed = dice.zw * 40.0;
+    vec3 shape3 = vec3(1.0, stone3 ? mix(0.50, 0.78, dice.z) : mix(0.60, 0.95, dice.z), mix(0.70, 1.0, dice.w));
+    float bump = crumbBump(way, seed), radius = 1.0 + bump * (stone3 ? 0.22 : 0.55);
+    // Soil breaks along flat faces.
+    vec3 cut = normalize(dice.wxz - 0.5), cut2 = normalize(roll.wxy - 0.5);
+    if (!stone3) radius = min(radius, min(0.66 / max(dot(way, cut), 0.3), 0.72 / max(dot(way, cut2), 0.3)));
+    vec3 body = way * radius * shape3 * size, normalAt = normalize(way / shape3);
+    mat2 spin = mat2(cos(turn), -sin(turn), sin(turn), cos(turn));
+    body.xz = spin * body.xz; normalAt.xz = spin * normalAt.xz;
+    // The small ones lie close around the larger ones.
+    vec2 off = (roll.yz - 0.5) * coverGap * 1.9 * mix(0.35, 1.0, roll.w);
+    vec3 foot = coverRoot + vec3(off.x, -dot(coverUp.xz, off) / coverUp.y, off.y);
+    point = foot + body + coverUp * size * (stone3 ? 0.18 : 0.30);
+    facing = normalize(mix(normalAt, normalize(body), 0.35));
+    vec3 earth = mix(vec3(0.34, 0.255, 0.18), vec3(0.60, 0.475, 0.355), roll.w * 0.75 + bump * 0.25) * coverTint;
+    vec3 rock = mix(vec3(0.46, 0.405, 0.345), vec3(0.76, 0.70, 0.61), roll.w) * mix(vec3(1.0), coverTint, 0.4);
+    vec3 tone = stone3 ? rock : earth;
+    // Dark where it meets the ground.
+    vCover = tone * tone * mix(0.45, 1.05, smoothstep(-0.55, 0.45, way.y + bump * 0.2));
+    vBlade = vec4(0.5, 0.0, 0.0, 0.0);
+  }
+`;
+
 export const REED = /* glsl */ `
   void coverVertex(out vec3 point, out vec3 facing) {
     coverSpot();
@@ -446,7 +525,7 @@ export const MUSHROOM = /* glsl */ `
     const vec2 LINE[9] = vec2[9](vec2(0.20, -0.1), vec2(0.15, 0.25), vec2(0.13, 0.62), vec2(0.72, 0.60), vec2(1.0, 0.66), vec2(0.94, 0.80), vec2(0.68, 0.96), vec2(0.34, 1.05), vec2(0.0, 1.08));
     int row = int(position.y);
     vec4 dice = coverRandom(coverId * 5.3 + coverSalt);
-    float size = mix(0.05, 0.15, dice.x * dice.x) * grow, wide = mix(0.45, 0.85, dice.y), turn = position.x * 6.2831;
+    float size = mix(0.03, 0.09, dice.x * dice.x) * grow, wide = mix(0.45, 0.85, dice.y), turn = position.x * 6.2831;
     vec2 line = LINE[row], next = LINE[min(8, row + 1)], last = LINE[max(0, row - 1)], along = next - last;
     vec3 out3 = vec3(cos(turn), 0.0, sin(turn));
     point = coverRoot + out3 * line.x * size * wide + vec3((dice.z - 0.5) * 0.3 * line.y, line.y, (dice.w - 0.5) * 0.3 * line.y) * size;

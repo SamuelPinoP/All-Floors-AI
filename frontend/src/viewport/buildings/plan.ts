@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { SceneObject } from "../../types";
 import { resolveAsset } from "../assets";
+import { surpriseOf, type Surprise } from "./surprises";
 import type { Wall } from "./wallSurfaces";
 
 export type Look = "house" | "villa" | "apartments" | "office" | "tower" | "hall";
@@ -24,7 +25,13 @@ export interface Plan {
   trim: THREE.Color;
   glow: THREE.Color;
   neon: boolean;
+  /** Somebody chose how it looks, so an office or a tower wears its color as it is. */
+  chosen: boolean;
   seed: number;
+  /** An old house that nobody has cared for: dark walls, boarded windows, cobwebs. */
+  spooky: boolean;
+  /** What waits in the front room (surprises.ts), or null. */
+  surprise: Surprise | null;
 }
 
 /** The colour the backend gives walls nobody chose a colour for. */
@@ -39,10 +46,12 @@ export function planOf(object: SceneObject): Plan {
   const word = (key: string) => typeof params[key] === "string" ? params[key] as string : "";
   const floors = between(Math.round(number("floors", Math.max(1, height / 3.2))), 1, 80);
   const roof = (["flat", "gable", "hip", "shed"].includes(word("roof")) ? word("roof") : archetype === "hall_industrial" || archetype === "pavilion" ? "gable" : "flat") as Roof;
-  const style = word("style"), low = height <= 12.6 && floors <= 4, homely = style === "classic" || roof === "gable" || roof === "hip";
+  const style = word("style"), homely = style === "classic" || roof === "gable" || roof === "hip";
+  // A mansion with a high roof is taller than its floors say, and still a house.
+  const low = floors <= 4 && (height <= 12.6 || (roof === "gable" || roof === "hip") && height / floors > 3.7);
   const look: Look = archetype === "hall_industrial" || style === "industrial" ? "hall"
     : archetype === "tower_glass" || style === "futuristic" ? "office"
-      : archetype === "tower_setback" ? "tower"
+      : archetype === "tower_setback" || style === "stepped" ? "tower"
         : low ? (homely || archetype === "pavilion" ? "house" : "villa") : "apartments";
   const asked = word("wall_material"), body = (materials.body || object.color).toLowerCase();
   let wall: Wall | null = asked === "brick" ? "brick" : asked === "timber" ? "siding" : asked === "metal" ? "seam" : null;
@@ -55,8 +64,9 @@ export function planOf(object: SceneObject): Plan {
     body: new THREE.Color(body === UNPAINTED ? NATURAL[wall ?? "plain"] ?? "#e9e5dc" : body),
     trim: new THREE.Color(materials.trim || object.accent),
     glow: new THREE.Color(materials.glow || object.accent),
-    neon: object.emissive > 0.6,
+    neon: object.emissive > 0.6, chosen: archetype === "parametric_building",
     seed: Math.trunc(number("seed", 1)) + 1,
+    spooky: word("mood") === "spooky", surprise: surpriseOf(word("surprise")),
   };
 }
 

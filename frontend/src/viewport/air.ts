@@ -61,7 +61,6 @@ const DEPTH = `
   }`;
 
 const marcher = (layers: number) => `
-  #include <packing>
   ${DEPTH}
   uniform mat4 cameraWorld;
   uniform vec3 sunWay, sunLight, skyLight;
@@ -70,7 +69,7 @@ const marcher = (layers: number) => `
   uniform float mistSize;
   uniform sampler2D mistMap, lampMap;
   uniform mat4 lampPlace;
-  ${Array.from({ length: layers }, (_, i) => `uniform sampler2D shadow${i}; uniform mat4 shadowPlace${i};`).join("\n")}
+  ${Array.from({ length: layers }, (_, i) => `uniform sampler2DShadow shadow${i}; uniform mat4 shadowPlace${i};`).join("\n")}
   const int SPREAD[16] = int[](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
   /** Whether the sun reaches a spot in the air, from the sharpest shadow map that covers it. */
   float sunlit(vec3 p) {
@@ -80,7 +79,7 @@ const marcher = (layers: number) => `
     c = shadowPlace${i} * vec4(p, 1.0);
     c.xyz /= c.w;
     off = abs(c.xy - 0.5);
-    if (max(off.x, off.y) < 0.485 && c.z < 1.0) return step(c.z - 0.0004, unpackRGBAToDepth(texture2D(shadow${i}, c.xy)));`).join("")}
+    if (max(off.x, off.y) < 0.485 && c.z < 1.0) return texture(shadow${i}, vec3(c.xy, c.z - 0.0004));`).join("")}
     return 1.0;
   }
   /** Light sent on towards the eye. Drops in the air send most of it straight ahead. */
@@ -201,7 +200,7 @@ export class Air extends Pass {
   }
 
   /** Follow the hour and the weather. */
-  apply(state: SkyState, settings: AtmosphereSettings) {
+  apply(state: SkyState, settings: AtmosphereSettings, sunk = false) {
     const { uniforms } = this.march, amount = mistiness(settings);
     uniforms.sunWay.value.set(...state.lightDirection).normalize();
     uniforms.sunLight.value.setRGB(...state.light).multiplyScalar(state.lightIntensity * (1 - state.night * 0.6));
@@ -211,6 +210,8 @@ export class Air extends Pass {
     uniforms.haze.value = Math.min(0.0016, 0.0001 + state.hazeDensity * 0.25 + amount * 0.0005);
     uniforms.mist.value = amount ** 1.5 * 0.06;
     uniforms.lampShine.value = state.lamps;
+    // Under water there is no air to light.
+    if (sunk) uniforms.haze.value = uniforms.mist.value = uniforms.lampShine.value = 0;
   }
 
   /** Once a frame: how far the mist has drifted. */
@@ -231,7 +232,7 @@ export class Air extends Pass {
       uniforms.unproject.value.copy(this.camera.projectionMatrixInverse);
     }
     march.uniforms.cameraWorld.value.copy(this.camera.matrixWorld);
-    sun.forEach(({ shadow }, i) => { march.uniforms[`shadow${i}`].value = shadow.map?.texture ?? null; march.uniforms[`shadowPlace${i}`].value.copy(shadow.matrix); });
+    sun.forEach(({ shadow }, i) => { march.uniforms[`shadow${i}`].value = shadow.map?.depthTexture ?? null; march.uniforms[`shadowPlace${i}`].value.copy(shadow.matrix); });
     march.uniforms.lampMap.value = lamps.map;
     march.uniforms.lampPlace.value.copy(lamps.shadow.matrix);
     if (!lamps.map) march.uniforms.lampShine.value = 0;

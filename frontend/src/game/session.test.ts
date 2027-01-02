@@ -42,7 +42,7 @@ describe("a game's saves", () => {
 
 describe("a game's settings", () => {
   it("keep what was chosen and tell the viewport the quality", () => {
-    const store = shelf(), chosen = { quality: "low", look: 1.6, inverted: true, sound: 0.35 } as const;
+    const store = shelf(), chosen = { quality: "low", look: 1.6, inverted: true, sound: 0.35, music: 0.2 } as const;
     writeSettings(store, chosen);
     expect(readSettings(store)).toEqual(chosen);
     expect(store.getItem("p2w-quality")).toBe("low");
@@ -51,7 +51,7 @@ describe("a game's settings", () => {
   });
   it("ignore values that make no sense", () => {
     const store = shelf();
-    store.setItem("all-floors-settings", JSON.stringify({ quality: "best", look: 900, inverted: "yes", sound: 7 }));
+    store.setItem("all-floors-settings", JSON.stringify({ quality: "best", look: 900, inverted: "yes", sound: 7, music: -1 }));
     expect(readSettings(store)).toEqual(DEFAULTS);
   });
 });

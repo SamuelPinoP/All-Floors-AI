@@ -15,5 +15,7 @@ The installed folder is %LOCALAPPDATA%\Programs\All Floors AI. Existing
 installations are never overwritten. Projects are stored in backend\data
 inside the folder you run. Runtime logs are stored in .runtime\logs.
 Back up your projects before removing the installed or portable folder.
-To uninstall, remove the Start menu shortcut and delete the installed folder
-when you no longer need its projects.
+If you used All-Floors-AI-Setup.exe, uninstall it in Windows Settings > Apps >
+Installed apps. It asks whether to keep your worlds. This ZIP isn't listed
+there: remove the Start menu shortcut and delete the folder when you no longer
+need its projects.

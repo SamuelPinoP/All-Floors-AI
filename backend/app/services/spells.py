@@ -10,15 +10,21 @@ import re
 import uuid
 from typing import Any, Literal, NamedTuple
 
-from pydantic import Field, ValidationError, field_validator
+from pydantic import Field, ValidationError, field_validator, model_validator
 
-from app.services.parts import Name, PartModel
+from app.services.parts import Element, Moves, Name, PartModel
 
 MAX_SPELLS = 10
+# How many things one press may send out.
+MOST_PARTS = 4
+# And how many things each of them does.
+MOST_EFFECTS = 6
 MOST_AT_ONCE = 60
 
-Element = Literal["ice", "fire", "lightning", "dark"]
-ELEMENTS: tuple[str, ...] = ("ice", "fire", "lightning", "dark")
+# Those that something falling from the sky can do as well.
+FALLING = ("stream", "drill", "row")
+
+ELEMENTS: tuple[str, ...] = ("ice", "fire", "lightning", "stone", "dark", "ghost")
 
 
 class Usual(NamedTuple):
@@ -35,9 +41,16 @@ USUAL: dict[str, Usual] = {
     "ice": Usual(12, "throw", "Ice shards", "ice shard", "ice shards"),
     "fire": Usual(5, "throw", "Fireballs", "fireball", "fireballs"),
     "lightning": Usual(3, "fall", "Lightning", "lightning bolt", "lightning bolts"),
+    # Torn out of the ground around whoever casts it. An enemy that one hits staggers back (#411).
+    "stone": Usual(6, "throw", "Rocks", "rock", "rocks"),
     # Not thrown at anybody: it fills a space, which `FieldShape` describes.
     "dark": Usual(1, "throw", "Dark glass", "field of dark glass", "fields of dark glass"),
+    # A pale ship that sails at an enemy and runs through it (#433). `Spell` says how tall and fast it is, and its
+    # color.
+    "ghost": Usual(1, "throw", "Ghost ship", "ghost ship", "ghost ships"),
 }
+# How fast a ghost ship sails, in metres a second, and what it glows in, when nobody says otherwise.
+SHIP_SPEED, SHIP_COLOR = 13.0, "#91ffed"
 # Keys that already do something in Play.
 TAKEN = {"w": "walks forward", "a": "walks to the left", "s": "walks back", "d": "walks to the right",
          "e": "uses what is near you", "v": "changes the view"}
@@ -58,26 +71,100 @@ class FieldShape(PartModel):
     stays: float = Field(default=12, ge=1, le=120, allow_inf_nan=False)
     # Whether enemies inside can't see. The player and people always can.
     blinds: bool = True
+    # How its glass stands: one straight wall, single shards, panes that get higher towards the far end, or a hall with
+    # low sides and a high middle.
+    form: Literal["wall", "shards", "rising", "hall"] = "wall"
+
+    def saved(self) -> dict[str, Any]:
+        """Without a form when it's the usual one, as in worlds from before there were others."""
+        return self.model_dump(exclude={"form"} if self.form == "wall" else None)
 
 
-class Spell(PartModel):
+class SpellLook(PartModel):
+    """How a spell looks and sounds (#440). Every number is a share of what its kind has by itself, so 1 changes
+    nothing. The studio draws and plays it in `frontend/src/viewport/magic` and `frontend/src/sound/fightSound.ts`."""
+
+    # What its light is colored in. None is the color of its kind.
+    color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    bright: float = Field(default=1, ge=0.2, le=3, allow_inf_nan=False)
+    # How large each shard, ball or bolt is, and how fast it flies. Neither changes how hard it hits.
+    size: float = Field(default=1, ge=0.3, le=3, allow_inf_nan=False)
+    speed: float = Field(default=1, ge=0.3, le=3, allow_inf_nan=False)
+    # What it leaves behind in the air, and the light it throws on what is around it.
+    trail: float = Field(default=1, ge=0, le=2.5, allow_inf_nan=False)
+    light: float = Field(default=1, ge=0, le=3, allow_inf_nan=False)
+    loud: float = Field(default=1, ge=0, le=2, allow_inf_nan=False)
+    pitch: float = Field(default=1, ge=0.5, le=2, allow_inf_nan=False)
+
+
+PLAIN = SpellLook().model_dump()
+
+
+# What an effect can do to the player. The others need somebody that the fight moves.
+FOR_YOU = ("damage", "push", "heal", "shield")
+
+
+class Effect(PartModel):
+    """One thing that a part of a spell does, and to whom (#430). `engine/fight.ts` carries it out."""
+
+    what: Literal["damage", "slow", "freeze", "burn", "stop", "blind", "push", "pull", "sleep", "heal",
+                  "shield"]
+    whom: Literal["enemies", "allies", "you", "everyone"] = "enemies"
+    # Health for damage, heal and shield, health a second for burn, metres a second for push and pull, and a share
+    # from 0 to 1 for slow. A field does as much every second to whoever stands in it.
+    much: float = Field(default=10, ge=0, le=10_000, allow_inf_nan=False)
+    # Seconds it goes on. 0 is as long as usual.
+    lasts: float = Field(default=0, ge=0, le=120, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def _fits(self) -> Effect:
+        if self.whom == "you" and self.what not in FOR_YOU:
+            raise ValueError(f"{self.what} can't be done to the player yet.")
+        if self.what == "shield" and self.whom == "enemies":
+            raise ValueError("a shield protects you or your allies, not an enemy.")
+        if self.what == "slow" and self.much > 1:
+            raise ValueError("how much slower is a share from 0 to 1.")
+        return self
+
+
+class SpellPart(PartModel):
+    """One thing that a spell sends out: shards, balls, bolts, a field or a ship. A spell is one of them and may have
+    more, which come with the same press of a key."""
+
+    element: Element = "ice"
+    # Thrown from around the caster, or falling from the sky.
+    way: Literal["throw", "fall"] | None = None
+    moves: Moves | None = None
+    count: int | None = Field(default=None, ge=1, le=MOST_AT_ONCE)
+    # What each shard, ball or bolt takes from an enemy's health.
+    damage: float | None = Field(default=None, ge=0, le=10_000, allow_inf_nan=False)
+    # Only for a spell that fills a space.
+    field: FieldShape | None = None
+    # Only for a ghost ship: metres from its keel to the top of its mast.
+    tall: float | None = Field(default=None, ge=1, le=30, allow_inf_nan=False)
+    # Its speed in metres a second, and what it glows in.
+    speed: float | None = Field(default=None, ge=3, le=60, allow_inf_nan=False)
+    color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    look: SpellLook | None = None
+    # What it does and to whom, instead of what its kind does by itself.
+    does: list[Effect] | None = Field(default=None, max_length=MOST_EFFECTS)
+    # Seconds after the press until it begins.
+    after: float = Field(default=0, ge=0, le=10, allow_inf_nan=False)
+
+
+class Spell(SpellPart):
     """A spell as somebody asks for it. What is left out gets a sensible value in `complete`."""
 
     id: str | None = Field(default=None, min_length=1, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")
     name: Name | None = None
+    # The key that casts it: one letter or digit. None takes the first one that is free.
     key: str | None = Field(default=None, min_length=1, max_length=1)
-    element: Element = "ice"
-    # Thrown from around the caster, or falling from the sky.
-    way: Literal["throw", "fall"] | None = None
     # The enemy that is aimed at, or the spot the player looks at.
     aim: Literal["enemy", "look"] = "enemy"
-    count: int | None = Field(default=None, ge=1, le=MOST_AT_ONCE)
-    # What each shard, ball or bolt takes from an enemy's health.
-    damage: float | None = Field(default=None, ge=0, le=10_000, allow_inf_nan=False)
     reach: float = Field(default=45, ge=3, le=150, allow_inf_nan=False)
     cooldown: float = Field(default=5, ge=0, le=120, allow_inf_nan=False)
-    # Only for a spell that fills a space.
-    field: FieldShape | None = None
+    # What else comes with it. None keeps what the spell has already.
+    more: list[SpellPart] | None = Field(default=None, max_length=MOST_PARTS - 1)
 
     @field_validator("key")
     @classmethod
@@ -100,26 +187,44 @@ def usual_damage(count: int) -> float:
 def complete(ask: Spell, spells: list[dict[str, Any]]) -> dict[str, Any]:
     """A spell with everything it needs, next to the ones a world has already."""
     old = next((spell for spell in spells if spell["id"] == ask.id), None) if ask.id else None
-    others = [spell for spell in spells if spell is not old]
-    held = {spell["key"] for spell in others}
+    held = {spell["key"] for spell in spells if spell is not old}
     key = ask.key or next((key for key in FREE if key not in held), None)
     if key is None:
         raise ValueError("Every key that a spell can use is taken. Remove a spell first.")
-    usual = USUAL[ask.element]
-    count = ask.count or usual.count
-    if ask.element == "dark":
-        shape = ask.field.model_dump() if ask.field else (old or {}).get("field") or FieldShape().model_dump()
-        return {
-            "id": ask.id or f"spell_{uuid.uuid4().hex[:10]}", "name": ask.name or usual.name, "key": key,
-            "element": "dark", "way": "throw", "aim": ask.aim, "count": 1, "damage": 0.0,
-            "reach": ask.reach, "cooldown": ask.cooldown, "field": shape,
-        }
+    more = [complete_part(part, None) for part in ask.more] if ask.more is not None else (old or {}).get("more")
     return {
-        "id": ask.id or f"spell_{uuid.uuid4().hex[:10]}", "name": ask.name or usual.name,
-        "key": key, "element": ask.element, "way": ask.way or usual.way, "aim": ask.aim, "count": count,
-        "damage": ask.damage if ask.damage is not None else usual_damage(count),
-        "reach": ask.reach, "cooldown": ask.cooldown,
+        "id": ask.id or f"spell_{uuid.uuid4().hex[:10]}", "name": ask.name or USUAL[ask.element].name, "key": key,
+        "aim": ask.aim, "reach": ask.reach, "cooldown": ask.cooldown, **complete_part(ask, old),
+        **({"more": more} if more else {}),
     }
+
+
+def complete_part(ask: SpellPart, old: dict[str, Any] | None) -> dict[str, Any]:
+    """One part with everything it needs. `old` is what it was before, if it was there."""
+    usual, was = USUAL[ask.element], old if old and old["element"] == ask.element else {}
+    made: dict[str, Any] = {"element": ask.element, "way": "throw", "count": 1, "damage": 0.0}
+    if ask.element == "dark":
+        made["field"] = ask.field.saved() if ask.field else was.get("field") or FieldShape().saved()
+    elif ask.element == "ghost":
+        made |= {"damage": ask.damage if ask.damage is not None else 100.0, "tall": ask.tall or was.get("tall") or 6.0,
+                 "speed": ask.speed or was.get("speed") or SHIP_SPEED,
+                 "color": (ask.color or was.get("color") or SHIP_COLOR).lower()}
+    else:
+        count = ask.count or usual.count
+        made |= {"way": ask.way or usual.way, "count": count,
+                 "damage": ask.damage if ask.damage is not None else usual_damage(count)}
+        moves = ask.moves or was.get("moves")
+        if moves and moves != "fan" and (made["way"] == "throw" or moves in FALLING):
+            made["moves"] = moves
+    # A look and what it does stay with a spell until it becomes one of another kind.
+    look = ask.look.model_dump() if ask.look else was.get("look")
+    if look and look != PLAIN:
+        made["look"] = {**look, "color": look["color"].lower()} if look["color"] else look
+    if does := [effect.model_dump() for effect in ask.does] if ask.does is not None else was.get("does"):
+        made["does"] = does
+    if ask.after:
+        made["after"] = ask.after
+    return made
 
 
 def with_spell(spells: list[dict[str, Any]], ask: Spell) -> tuple[list[dict[str, Any]], dict[str, Any]]:
@@ -138,8 +243,28 @@ def known_spells(saved: Any) -> list[dict[str, Any]]:
     kept: list[dict[str, Any]] = []
     for item in saved if isinstance(saved, list) else []:
         try:
-            spell = Spell.model_validate({name: item.get(name) for name in Spell.model_fields if name in item})
+            known = {name: item.get(name) for name in Spell.model_fields if name in item}
+            try:
+                spell = Spell.model_validate(known)
+            except ValidationError:
+                # A look that this studio can't draw is no reason to lose the spell.
+                spell = Spell.model_validate({**known, "look": None})
             kept, _ = with_spell(kept, spell)
         except (ValidationError, ValueError, AttributeError, TypeError):
             continue
     return kept
+
+
+def copied_name(name: str, spells: list[dict[str, Any]]) -> str:
+    """"Fireballs 2" for a copy of "Fireballs". The studio names its copies the same way (`lib/spellKeys.ts`)."""
+    bare, held = re.sub(r" \d+$", "", name)[:55], {spell["name"] for spell in spells}
+    return next(new for number in range(2, 999) if (new := f"{bare} {number}") not in held)
+
+
+# How many can be kept for other worlds.
+MOST_KEPT = 200
+
+
+def to_keep(ask: Spell) -> dict[str, Any]:
+    """A spell on its own, so that any world can have it. A world gives it an id when it comes in."""
+    return {name: value for name, value in complete(ask.model_copy(update={"id": None}), []).items() if name != "id"}

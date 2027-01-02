@@ -3,24 +3,25 @@ import { openRoom } from "./blocks";
 import type { hallFrame, lobbyFrame } from "./frames";
 import { NIGHT_SIGNS, writeDown } from "./lettering";
 import { ROOM } from "./materials";
-import { DARK, doorIn, flatRoof, gableRoof, lantern, roofGear, STEEL, wall, windowIn, type Hole } from "./parts";
+import { coolers, DARK, doorIn, flatRoof, gableRoof, lantern, roofGear, STEEL, wall, windowIn, type Hole } from "./parts";
 import { dice, type Dice, type Plan } from "./plan";
-import { groundFloor } from "./rooms";
+import { groundFloor, type Inside } from "./rooms";
 import { paint, Side, sidesOf, type Paint, type Shape } from "./shape";
 
 /** Coats that make office glass blue, bronze, green or silver. */
 const COATS = ["#9fc4dc", "#c9b08c", "#a5cbb8", "#c3ccd4", "#8fb2d6"];
 
-function skyline(shape: Shape, w: number, d: number, y: number, room: number, plan: Plan, metal: Paint, roll: Dice, fine: number) {
+function skyline(shape: Shape, w: number, d: number, y: number, room: number, plan: Plan, metal: Paint, roll: Dice, fine: number, roof: Inside["roof"]) {
   flatRoof(shape, 0, 0, w, d, y, 1.1, metal, metal);
   if (room > 5) {
-    const h = Math.min(room * 0.42, 5), tw = w * 0.5, td = d * 0.5;
-    shape.box(-tw / 2, y, -td / 2, tw / 2, y + h, td / 2, paint("seam", metal.colour));
-    if (plan.neon) for (const side of sidesOf(shape, 0, 0, 0, tw, td)) side.light(0, y + h - 0.22, side.width, y + h - 0.06, 0.03, plan.glow);
+    const h = Math.min(room * 0.42, 5), { x0, x1, z0, z1 } = roof?.box ?? { x0: -w / 4, x1: w / 4, z0: -d / 4, z1: d / 4 }, tw = x1 - x0;
+    shape.box(x0, y, z0, x1, y + h, z1, paint("seam", metal.colour));
+    if (plan.neon) for (const side of sidesOf(shape, 0, 0, (z0 + z1) / 2, tw, z1 - z0)) side.light(0, y + h - 0.22, side.width, y + h - 0.06, 0.03, plan.glow);
     shape.post(tw * 0.18, y + h, y + room - 0.6, 0, 0.16, STEEL, 6, 0.05);
     shape.light([[tw * 0.18 - 0.12, y + room - 0.6, 0.1], [tw * 0.18 + 0.12, y + room - 0.6, 0.1], [tw * 0.18 + 0.12, y + room - 0.36, 0.1], [tw * 0.18 - 0.12, y + room - 0.36, 0.1]], new THREE.Color("#ff4a3a"));
   }
-  roofGear(shape, 0, d * 0.12, w, d, y, roll, fine, 1.1);
+  if (roof) coolers(shape, roof, y, fine);
+  else roofGear(shape, 0, d * 0.12, w, d, y, roll, fine, 1.1);
 }
 
 /** Lines of light down the corners and signs on the front, for cities that never go dark. */
@@ -61,9 +62,9 @@ function lobby(shape: Shape, { w, d, tall, holes: all, doors: [door], windows }:
 
 /** Floor upon floor of glass between thin metal lines. */
 export function raiseOffice(shape: Shape, plan: Plan, fine: number) {
-  const roll = dice(plan.seed * 11 + 1), dark = plan.neon, coat = new THREE.Color(roll.pick(COATS)).lerp(plan.trim, dark ? 0.35 : 0.1), kind = dark ? ROOM.neon : ROOM.office;
-  const metal = paint("plain", dark ? plan.body.clone().lerp(new THREE.Color("#3a4152"), 0.5) : roll.pick(["#8d959b", "#4a4f55", "#c9ccce", "#6e5f4e"])), stone = paint(dark ? "concrete" : "stone", dark ? "#4b5060" : roll.pick(["#b7ae9f", "#8e8a83", "#c9c2b4"]));
-  const ground = groundFloor(plan).frame as ReturnType<typeof lobbyFrame>, { crown, top, step, tall: street } = ground;
+  const roll = dice(plan.seed * 11 + 1), dark = plan.neon, coat = plan.chosen ? new THREE.Color(roll.pick(COATS)).lerp(plan.body, 0.4) : new THREE.Color(roll.pick(COATS)).lerp(plan.trim, dark ? 0.35 : 0.1), kind = dark ? ROOM.neon : ROOM.office;
+  const metal = paint("plain", plan.chosen ? plan.body : dark ? plan.body.clone().lerp(new THREE.Color("#3a4152"), 0.5) : roll.pick(["#8d959b", "#4a4f55", "#c9ccce", "#6e5f4e"])), stone = paint(dark ? "concrete" : "stone", dark ? "#4b5060" : roll.pick(["#b7ae9f", "#8e8a83", "#c9c2b4"]));
+  const { inside, frame } = groundFloor(plan), ground = frame as ReturnType<typeof lobbyFrame>, { crown, top, step, tall: street } = ground;
   const w = plan.width - 1.2, d = plan.depth - 1.2, sides = sidesOf(shape, 0, 0, 0, w, d);
   lobby(shape, ground, stone, plan, coat, roll, fine);
   flatRoof(shape, 0, 0, plan.width - 0.2, plan.depth - 0.2, street, 0, stone, metal);
@@ -87,19 +88,18 @@ export function raiseOffice(shape: Shape, plan: Plan, fine: number) {
     }
   }
   if (dark) neonLines(sides, street + 0.4, top - 0.3, plan, roll);
-  skyline(shape, w, d, top, crown, plan, metal, roll, fine);
+  skyline(shape, w, d, top, crown, plan, metal, roll, fine, inside?.roof ?? null);
 }
 
 /** A tower that gets slimmer as it climbs, with stone piers between its windows. */
 export function raiseTower(shape: Shape, plan: Plan, fine: number) {
-  const roll = dice(plan.seed * 7 + 9), dark = plan.neon, steps = plan.height > 55 ? 3 : 2, ground = groundFloor(plan).frame as ReturnType<typeof lobbyFrame>, { top, step, tall: street } = ground, kind = dark ? ROOM.neon : ROOM.office;
-  const tone = dark ? plan.body.clone().lerp(new THREE.Color("#4a5168"), 0.55) : plan.body.clone().lerp(new THREE.Color("#c4b8a2"), 0.6), main = paint(plan.wall ?? (dark ? "concrete" : roll.pick(["stone", "brick", "concrete"] as const)), tone);
+  const roll = dice(plan.seed * 7 + 9), dark = plan.neon, { inside, frame } = groundFloor(plan), ground = frame as ReturnType<typeof lobbyFrame>, { tall: street, tiers } = ground, kind = dark ? ROOM.neon : ROOM.office;
+  const tone = plan.chosen ? plan.body : dark ? plan.body.clone().lerp(new THREE.Color("#4a5168"), 0.55) : plan.body.clone().lerp(new THREE.Color("#c4b8a2"), 0.6), main = paint(plan.wall ?? (dark ? "concrete" : roll.pick(["stone", "brick", "concrete"] as const)), tone);
   const pale = paint("plain", tone.clone().lerp(new THREE.Color("#ffffff"), dark ? 0.08 : 0.35)), coat = new THREE.Color(roll.pick(COATS));
-  const rest = plan.floors - street / step, shares = steps === 3 ? [0.5, 0.3, 0.2] : [0.62, 0.38];
   lobby(shape, ground, pale, plan, coat, roll, fine);
   let v = street, last = { w: 0, d: 0 };
-  shares.forEach((share, tier) => {
-    const w = (plan.width - 0.4) * (1 - tier * 0.15), d = (plan.depth - 0.4) * (1 - tier * 0.15), storeys = Math.max(1, Math.round(rest * share)), tall = (top - street) * share / storeys, sides = sidesOf(shape, 0, 0, 0, w, d), from = v;
+  tiers.forEach(({ w, d, from, to, storeys }, tier) => {
+    const tall = (to - from) / storeys, sides = sidesOf(shape, 0, 0, 0, w, d);
     for (const side of sides) {
       const bays = Math.max(2, Math.round(side.width / 3.1)), bay = side.width / bays;
       for (let floor = 0; floor < storeys; floor++) {
@@ -120,9 +120,9 @@ export function raiseTower(shape: Shape, plan: Plan, fine: number) {
     if (dark) neonLines(sides, from + 0.4, from + tall * storeys - 0.5, plan, roll, tier === 0);
     v = from + tall * storeys;
     last = { w, d };
-    if (tier < shares.length - 1) flatRoof(shape, 0, 0, w, d, v, 0.7, main, pale);
+    if (tier < tiers.length - 1) flatRoof(shape, 0, 0, w, d, v, 0.7, main, pale);
   });
-  skyline(shape, last.w, last.d, v, plan.height - v, plan, main, roll, fine);
+  skyline(shape, last.w, last.d, v, plan.height - v, plan, main, roll, fine, inside?.roof ?? null);
 }
 
 const GATE = paint("plain", "#a9aeb0");

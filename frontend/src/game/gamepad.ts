@@ -8,6 +8,8 @@ export interface PadState {
   lookDown: number;
   /** Buttons that went down since the last look. */
   pressed: Set<PadButton>;
+  /** Buttons that are down. */
+  held: Set<PadButton>;
 }
 
 export type PadButton = "jump" | "back" | "use" | "view" | "aim" | "cast" | "menu" | "up" | "down";
@@ -44,7 +46,7 @@ export class PadReader {
       if (!this.held.has(name)) pressed.add(name);
     }
     this.held = held;
-    return { forward: -back, right, run: RUN.some((place) => pad.buttons[place]?.pressed), pressed,
+    return { forward: -back, right, run: RUN.some((place) => pad.buttons[place]?.pressed), pressed, held,
       lookAcross: across * LOOK_SPEED * delta, lookDown: down * LOOK_SPEED * delta };
   }
 }

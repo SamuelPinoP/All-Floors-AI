@@ -113,10 +113,23 @@ def test_a_spell_changes_with_a_sentence(message, wanted):
     assert {name: getattr(asked.spell, name) for name in {**left, **wanted}} == {**left, **wanted}
 
 
+def test_nobody_is_asked_which_spell_they_mean():
+    """The newest that fits is taken, and the answer says how to get another one (#535)."""
+    first, second = {**ICE, "name": "Frost"}, {**ICE, "id": "s2", "key": "f", "name": "Hail"}
+    third = {**ICE, "id": "s3", "key": "g", "name": "Frost nova"}
+    three = {"preview": {"spells": [first, second, third]}}
+    assert read("Make the Frost spell throw 5 shards", three).spell.id == "spell_1"
+    assert read("Make the Frost nova spell throw 5 shards", three).spell.id == "s3"
+    gone = read("Remove the Frost or the Hail spell", three)
+    assert gone.remove == ("s2",)
+    assert gone.notes == ('That is the newest that fits. Undo takes it back, and saying "Frost" means that one.',)
+    assert len(read("Remove all ice spells", three).remove) == 3
+
+
 @pytest.mark.parametrize(("message", "answer"), [
     ("Create an ice spell with W", "W walks forward in Play"),
     ("Create a poison spell with F", "I didn't make this poison spell."),
-    ("Create a rock spell with F", "Stone is planned."),
+    ("Create a water spell with F", "I didn't make this water spell."),
     ("Create an ice spell with the left mouse button", "The mouse can't cast"),
     ("What spells do I have?", "Ice shards on Q."), ("Remove the fire spell", "no such spell"),
 ])
@@ -155,10 +168,21 @@ def say(client, project, message, **more):
     return response.json()
 
 
+def choose(client, project, message, **more):
+    """Says it, and picks the first of the designs that come."""
+    said = say(client, project, message, **more)["project"]
+    turn = said["chat_messages"][-1]
+    assert (said["preview"].get("spells") or []) == (project["preview"].get("spells") or []), "nothing until the pick"
+    body = {"design": turn["designs"]["rounds"][0]["designs"][0]["id"], **more}
+    response = client.post(f"/api/projects/{project['id']}/designs/{turn['id']}/pick", json=body)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
 def test_his_sentence_makes_twenty_shards_on_q_and_an_enemy_to_land_them_on(world):
     client, project = world
     start = (10.0, -6.0, 0.7)
-    result = say(client, project, ASKED, play_from=start)
+    result = choose(client, project, ASKED, play_from=start)
     preview = result["project"]["preview"]
     (spell,) = preview["spells"]
     assert (spell["element"], spell["key"], spell["count"], spell["aim"]) == ("ice", "q", 20, "enemy")
@@ -172,13 +196,26 @@ def test_his_sentence_makes_twenty_shards_on_q_and_an_enemy_to_land_them_on(worl
     assert [link["object_ids"] for link in result["links"]] == [[golem["id"]]]
     # The next one has its enemy already.
     count = len(preview["objects"])
-    again = say(client, result["project"], "Add an ice spell on R")["project"]["preview"]
+    again = choose(client, result["project"], "Add an ice spell on R")["project"]["preview"]
     assert len(again["objects"]) == count and [item["key"] for item in again["spells"]] == ["q", "r"]
+
+
+def test_what_an_enemy_glows_in_and_sounds_like_stays_with_another_size(world):
+    client, project = world
+    world_now = say(client, project, "Add two golems")["project"]
+    first, other = [each for each in world_now["preview"]["objects"] if (each.get("parts") or {}).get("foe")]
+    edit = {"commands": [{"type": "update_object", "object_id": first["id"], "glow": "#5aa8ff"},
+                         {"type": "update_object", "object_id": first["id"], "height": 6}]}
+    answer = client.post(f"/api/projects/{project['id']}/edits", json=edit)
+    assert answer.status_code == 200, answer.text
+    now = {each["id"]: each for each in answer.json()["project"]["preview"]["objects"]}
+    assert now[first["id"]]["asset"]["materials"]["glow"] == now[first["id"]]["accent"] == "#5aa8ff"
+    assert now[first["id"]]["size"][1] == 6 and now[other["id"]]["accent"] == other["accent"]
 
 
 def test_spells_are_undone_rebuilt_and_kept_in_world_files(world):
     client, project = world
-    made = say(client, project, ASKED)["project"]
+    made = choose(client, project, ASKED)["project"]
     spells = made["preview"]["spells"]
     assert client.post(f"/api/projects/{project['id']}/rebuild").json()["preview"]["spells"] == spells
     undone = client.post(f"/api/projects/{project['id']}/edits/history/0").json()["preview"]
@@ -190,7 +227,7 @@ def test_spells_are_undone_rebuilt_and_kept_in_world_files(world):
     changed = say(client, redone, "Make the ice spell stronger")
     assert changed["project"]["preview"]["spells"][0]["damage"] == 9
     gone = say(client, changed["project"], "Remove the ice spell")
-    assert gone["reply"] == "Removed Ice shards on Q." and gone["project"]["preview"]["spells"] == []
+    assert gone["reply"] == "Removed Ice volley on Q." and gone["project"]["preview"]["spells"] == []
 
 
 def test_a_world_file_with_strange_spells_still_opens():
@@ -199,7 +236,7 @@ def test_a_world_file_with_strange_spells_still_opens():
     assert known_spells("spells") == []
 
 
-def test_only_a_golem_can_be_an_enemy(world):
+def test_what_stands_in_the_ground_cannot_be_an_enemy(world):
     client, project = world
     house = next(item for item in project["preview"]["objects"] if item["kind"] == "building")["id"]
     response = client.post(f"/api/projects/{project['id']}/edits", json={"commands": [
@@ -207,13 +244,60 @@ def test_only_a_golem_can_be_an_enemy(world):
     assert response.status_code == 422 and "can't be an enemy" in response.json()["detail"]
 
 
+def test_the_chat_makes_an_enemy_of_a_thing_and_says_what_it_does(world):
+    client, project = world
+    say(client, project, "Add a crate")
+    answer = say(client, project, "Make the crate an enemy that floats and throws stones")
+    assert "an enemy: it floats and throws stones" in answer["reply"]
+    (crate,) = [item for item in answer["project"]["preview"]["objects"] if (item.get("parts") or {}).get("foe")]
+    assert crate["parts"]["foe"]["moves"] == "float" and crate["prop_kind"] == "crate"
+    answer = say(client, project, "The crate is weak to ice")
+    assert "fights" in answer["reply"] and "weak to ice" in answer["reply"]
+    answer = say(client, project, "Stop the crate from attacking me")
+    assert "leave you alone" in answer["reply"]
+    assert not any((item.get("parts") or {}).get("foe") for item in answer["project"]["preview"]["objects"])
+
+
+def test_a_new_enemy_comes_in_several_designs_and_one_step_undoes_it(world):
+    client, project = world
+    answer = say(client, project, "Add a blind monster that hears me and casts fire")
+    turn = answer["project"]["chat_messages"][-1]
+    assert answer["project"]["preview"]["objects"] == project["preview"]["objects"]
+    assert turn["designs"]["kind"] == "enemy"
+    first = turn["designs"]["rounds"][0]["designs"][0]
+    # Another sentence changes all of them, and "the second one" picks.
+    answer = say(client, project, "Make them red")
+    shown = answer["project"]["chat_messages"][-1]["designs"]["rounds"][-1]["designs"]
+    assert len(shown) == 4 and len({each["thing"]["color"] for each in shown}) == 1 != first["thing"]["color"]
+    url = f"/api/projects/{project['id']}/designs/{answer['project']['chat_messages'][-1]['id']}"
+    more = client.post(f"{url}/more", json={"answer": "heavy"})
+    assert more.status_code == 200, more.text
+    after = say(client, project, "the second one")["project"]
+    (foe,) = [item for item in after["preview"]["objects"] if (item.get("parts") or {}).get("foe")]
+    assert foe["parts"]["foe"]["attacks"] == [{"how": "cast", "element": "fire"}] and not foe["parts"]["foe"]["notice"]
+    assert foe["asset"]["materials"]["body"] == foe["color"] and foe["asset"]["materials"]["glow"] == foe["accent"]
+    steps = [len(each["edit_history"]["entries"]) for each in (answer["project"], after)]
+    assert steps[1] == steps[0] + 1, "a pick is one step to undo"
+
+
 @pytest.mark.parametrize(("message", "count"), [
-    ("Add an enemy", 1), ("add three stone golems", 3), ("Add 2 enemies", 2)])
+    ("Add two golems", 2), ("add three stone golems", 3), ("Add 2 wraiths", 2)])
 def test_the_chat_adds_enemies(world, message, count):
     client, project = world
     preview = say(client, project, message)["project"]["preview"]
     foes = [item for item in preview["objects"] if (item.get("parts") or {}).get("foe")]
     assert len(foes) == count
+
+
+@pytest.mark.parametrize(("message", "count"), [("Add two enemies", 2), ("Add 3 enemies", 3)])
+def test_enemies_without_a_name_come_as_designs_of_so_many(world, message, count):
+    client, project = world
+    turn = say(client, project, message)["project"]["chat_messages"][-1]
+    offered = turn["designs"]["rounds"][-1]["designs"]
+    assert len(offered) == 4 and f"{count} of them" in turn["reply"]
+    answer = client.post(f"/api/projects/{project['id']}/designs/{turn['id']}/pick", json={"design": offered[0]["id"]})
+    foes = [item for item in answer.json()["project"]["preview"]["objects"] if (item.get("parts") or {}).get("foe")]
+    assert len(foes) == count and len({item["label"] for item in foes}) == 1
 
 
 def test_a_new_world_that_begins_with_a_spell_has_it(client):

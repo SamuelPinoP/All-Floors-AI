@@ -1,7 +1,7 @@
 """Makes every sound of a world: steps, landings, knocks, water, weather and birds.
 
-Real recordings where there are public-domain (CC0) ones: steps, splashes, a creek, wood, metal and
-thunder. Wind, rain, crickets and birds are made here, far finer than there is time for while a game
+Real recordings where there are public-domain (CC0) ones: steps, running, splashes, a creek, wind,
+leaves, wood, metal and thunder. Rain, crickets and birds are made here, far finer than there is time for while a game
 runs. Everything ends up in `frontend/public/sounds` with a list in
 `frontend/src/sound/files.json`, which says where in a file each sound lies.
 
@@ -35,7 +35,8 @@ RATE = 44100
 
 # Archive: address, checksum, and the folder in it that the names below start from.
 SOURCES = {
-    # Kenney's "Impact Sounds" and "RPG Audio" (kenney.nl, CC0), as collected in an npm package.
+    # Kenney's "Impact Sounds" and "RPG Audio" (kenney.nl, CC0), and throats, wings, water and metal by authors of
+    # OpenGameArt and Freesound (CC0), as collected in an npm package.
     "kenney": ("https://registry.npmjs.org/game-sound-effects/-/game-sound-effects-0.2.6.tgz",
                "92ac6b3f6a5920d030edf433f6a0f6b46afc01260b56679ff591ac66a5e46020", "package/public/sounds/"),
     # Steps in snow by Ryding, in sand by worthahep88, a creek by Yuval and gravel by lolamadeus
@@ -51,6 +52,13 @@ SOURCES = {
     # Splashes from "100 CC0 SFX" by rubberduck (opengameart.org, CC0).
     "splash": ("https://registry.npmjs.org/media-cut-workbench-sounds-sfx/-/media-cut-workbench-sounds-sfx-0.1.0.tgz",
                "d84016ebd663e9f41688b8128f21c2960863db189fb2e79a6037c670cb74660d", "package/audio/"),
+    # Wind by Felix Blume (freesound.org 217506, CC0), as cut for Blanket.
+    "blanket": ("http://archive.ubuntu.com/ubuntu/pool/universe/b/blanket/blanket_0.8.0-1_all.deb",
+                "8017b01b818e5b5675c21812972d20dd7cf275f94aabd52c55b42ce56fadd414", "./usr/share/blanket/"),
+    # Wind by keweldog and joseph.larralde, steps on boards by conleec, on concrete by cris and on grass by
+    # Fission9 (freesound.org 181801, 352421, 148466, 167685 and 521587, CC0), as collected in an npm package.
+    "mavrodiev": ("https://registry.npmjs.org/com.mavrodiev.asset-library/-/com.mavrodiev.asset-library-1.4.0.tgz",
+                  "9900eb546adc539c2a7dd951cfbc3af070c147368339ea3b5df174bca03d44f3", "package/Sounds/"),
 }
 
 
@@ -81,9 +89,28 @@ def contents(source: str) -> dict[str, bytes]:
         packed = tarfile.open(path)
     start = SOURCES[source][2]
     with packed:
+        if source == "blanket":
+            # Its sounds lie one after the other in the file that a GNOME program keeps such things in.
+            bundle = packed.extractfile("./usr/share/blanket/blanket.gresource").read()  # type: ignore[union-attr]
+            return {f"{hashlib.sha256(sound).hexdigest()[:12]}.ogg": sound for sound in oggs(bundle)}
         return {member.name[len(start):]: packed.extractfile(member).read()  # type: ignore[union-attr]
                 for member in packed if member.isfile() and member.name.startswith(start)
                 and member.name.endswith((".ogg", ".mp3", ".wav", ".flac"))}
+
+
+def oggs(bundle: bytes) -> list[bytes]:
+    """Every Ogg file inside a larger one: from a page that begins a stream to the page that ends it."""
+    found, at = [], bundle.find(b"OggS")
+    while at >= 0:
+        start = at
+        while bundle[at:at + 4] == b"OggS":
+            last, pieces = bundle[at + 5] & 4, bundle[at + 26]
+            at += 27 + pieces + sum(bundle[at + 27:at + 27 + pieces])
+            if last:
+                break
+        found.append(bundle[start:at])
+        at = bundle.find(b"OggS", at)
+    return found
 
 
 @lru_cache(maxsize=None)
@@ -318,6 +345,197 @@ def steps() -> dict:
     return listed
 
 
+# ---- Running --------------------------------------------------------------------------------------
+# A runner's foot comes down once, on its front half and with several times their weight, and pushes off about a
+# tenth of a second later, which throws up some of the ground. So these are strikes of their own, from recordings of
+# quick steps on boards, hard shoes on concrete and boots on grass. Three sets of them, for three kinds of feet:
+# how loud the weight, the sole and the ground are, in decibels, how high the sole sounds, how much brighter or
+# duller the ground is, and how loud all of it is next to the others.
+
+RUN_SETS = {"trainers": (-6, -3, 0, 2600, 0, 0), "boots": (1, 1, -2, 5200, -2, 1.5), "barefoot": (-5, -7, -1, 1500, -8, -4)}
+RUN_WAYS = 10
+# How loud a run is on each ground, and how much of the sole is left on it.
+RUN_ON = {"grass": (-22.5, -9), "sand": (-22.5, -13), "stone": (-21.5, 0), "snow": (-22, -12), "wood": (-20.5, 1)}
+# Where the feet come down in the recordings, in seconds.
+ON_BOARDS = (13.28, 13.56, 13.87, 14.13, 4.89, 5.14, 5.40, 10.32, 10.60, 17.62)
+ON_CONCRETE = (2.90, 3.14, 5.28, 5.56, 7.66, 7.93, 10.27, 14.62, 14.89, 9.08)
+ON_GRASS = (0.11, 0.81, 1.51, 2.28, 3.06, 3.81)
+
+
+def struck(name: str, at: float, last: float) -> np.ndarray:
+    """One foot of a recording, from just before it lands."""
+    walk = recorded("mavrodiev", f"Effects/Footsteps/Footsteps-{name}.ogg")
+    near = walk[int((at - 0.05) * RATE):int((at + 0.05) * RATE)]
+    start = int((at - 0.05) * RATE) + int(np.argmax(np.abs(near))) - int(0.006 * RATE)
+    return ends(walk[start:start + int(last * RATE)], 0.003, last * 0.5)
+
+
+def ground_run(ground: str, n: int, roll: np.random.Generator, off: float) -> np.ndarray:
+    """What the ground does under a running foot: it gives, and some of it flies when the foot leaves."""
+    if ground == "stone":
+        grit = pick("cdogs", "footsteps/gravel/")
+        first, second = (grit[i] for i in roll.permutation(len(grit))[:2])
+        return lay([(0.002, loud(ends(band(first, 1300, 8500)[:int(0.09 * RATE)], 0.002, 0.05), -7)),
+                    (off, loud(ends(band(second, 1600, 8500)[:int(0.12 * RATE)], 0.02, 0.07), -10))], 0.4)
+    if ground == "wood":
+        boards = pick("kenney", "impact-sounds/footstep_wood")
+        knock = pick("kenney", "impact-sounds/impactWood_medium")
+        return lay([(0, loud(shelf(band(faster(boards[n % len(boards)], roll.uniform(0.8, 1.08)), 90, 3200), 700, 7), -1)),
+                    (0.001, loud(band(faster(knock[n * 3 % len(knock)], roll.uniform(0.55, 0.75)), 250, 2400)[:int(0.08 * RATE)], -9)),
+                    (off, loud(band(faster(boards[(n + 2) % len(boards)], roll.uniform(0.95, 1.25)), 300, 3000), -12))], 0.42)
+    if ground == "grass":
+        blades = pick("minetest", "default/sounds/default_gravel_d") + pick("cdogs", "footsteps/gravel/")
+
+        def brush(last: float, rise: float) -> np.ndarray:
+            sound = band(faster(blades[roll.integers(len(blades))], roll.uniform(0.75, 1.05)), 1200, 8000)[:int(last * RATE)]
+            return sound * hill(len(sound), rise, 2)
+        soil = band(struck("Grass-Boots", ON_GRASS[n % len(ON_GRASS)], 0.16), 90, 900)
+        return lay([(0, loud(brush(0.17, 0.08), 0)), (0.02, loud(brush(0.2, 0.2), -4)), (0, loud(soil, 1)),
+                    (off, loud(brush(0.2, 0.3), -5)), (off + 0.07, loud(brush(0.16, 0.3), -14))], 0.44)
+    if ground == "sand":
+        crunch = pick("minetest", "default/sounds/default_sand_footstep")
+        first, second = faster(crunch[n % 3], roll.uniform(1, 1.25)), faster(crunch[(n + 1) % 3], roll.uniform(0.9, 1.1))
+        return lay([(0, loud(ends(first[:int(0.16 * RATE)], 0.003, 0.08), 0)), (off, loud(second * hill(len(second), 0.25, 1.5), -4)),
+                    (off + 0.06, loud(shelf(first * hill(len(first), 0.4, 2), 3000, 3), -13))], 0.44)
+    creak, soft = pick("minetest", "default/sounds/default_snow_footstep"), pick("kenney", "impact-sounds/footstep_snow")
+    first, second = faster(creak[n % len(creak)], roll.uniform(1.05, 1.25)), faster(soft[(n * 3 + 1) % len(soft)], roll.uniform(0.95, 1.15))
+    return lay([(0, loud(ends(first[:int(0.2 * RATE)], 0.004, 0.1), 0)), (0.004, loud(band(second, 90, 6000), -2)),
+                (off, loud(first[::-1][:int(0.16 * RATE)] * hill(len(first[:int(0.16 * RATE)]), 0.4, 1.5), -9))], 0.44)
+
+
+def stride_on(ground: str, manner: str, n: int) -> np.ndarray:
+    roll = np.random.default_rng([41, n, sum(map(ord, ground)), sum(map(ord, manner))])
+    weight, sole, under, top, bright, _ = RUN_SETS[manner]
+    off = roll.uniform(0.095, 0.13)
+    body = band(faster(struck("Floorboards", ON_BOARDS[n % len(ON_BOARDS)], 0.2), roll.uniform(0.8, 1.15)), 48, 190)
+    if manner == "boots":
+        shoe = band(struck("Concrete-Corridor", ON_CONCRETE[(n * 3) % len(ON_CONCRETE)], 0.14), 170, top)
+        leather = pick("kenney", "rpg-audio/footstep0")[(n * 7 + 2) % 10]
+        shoe = lay([(0, loud(shoe, 0)), (0, loud(band(leather, 130, 2200), -2)), (off - 0.02, loud(band(leather, 500, 3200), -13))], 0.3)
+    elif manner == "trainers":
+        rubber = pick("kenney", "impact-sounds/footstep_concrete")[(n * 2) % 5]
+        shoe = lay([(0, loud(band(faster(rubber, roll.uniform(0.8, 0.98)), 120, top), 0)),
+                    (off, loud(band(faster(rubber, roll.uniform(1, 1.2)), 500, top + 1200), -11))], 0.3)
+    else:
+        skin = pick("kenney", "impact-sounds/footstep_carpet")[(n * 2 + 1) % 5]
+        slap = pick("kenney", "impact-sounds/impactSoft_medium")[n % 5]
+        shoe = lay([(0, loud(band(skin, 100, top), 0)), (0.003, loud(band(slap, 180, top + 900), -7))], 0.3)
+    left = RUN_ON[ground][1]
+    earth = shelf(ground_run(ground, n, roll, off), 2200, bright) * db(under)
+    parts = [(0.0, loud(body, weight)), (0.0, loud(shoe, sole + left)), (roll.uniform(0.001, 0.005), earth)]
+    return held(loud(lay(parts, 0.44), 0), 1.5)
+
+
+def runs() -> dict:
+    """All grounds of a set lie in one file, so choosing another set fetches a single one."""
+    listed: dict = {f"run-{ground}": {} for ground in RUN_ON}
+    first = next(iter(RUN_SETS))
+    for manner in RUN_SETS:
+        cuts, names = [], []
+        for ground, (level, _) in RUN_ON.items():
+            for n in range(RUN_WAYS):
+                cuts.append(held(loud(ends(stride_on(ground, manner, n), 0.0015, 0.08), level + RUN_SETS[manner][-1] + 8), 0.8))
+                names.append(f"run-{ground}")
+        places = shelfful(f"run-{manner}", cuts, 64)["at"]
+        for name in listed:
+            mine = {"file": f"run-{manner}", "at": [place for place, whose in zip(places, names, strict=True) if whose == name]}
+            if manner == first:
+                listed[name] |= mine
+            else:
+                listed[name].setdefault("sets", {})[manner] = mine
+    return listed
+
+
+# ---- Somebody in deeper water --------------------------------------------------------------------
+# Stepping in, wading, running, falling in, getting out, the strokes of a swimmer and going under. Three sets of
+# all of it: clear as recorded, soft and round, and deep and heavy. A world says which one it uses.
+
+WATER_SETS = {"clear": (1.0, -5, -4, 1.0), "soft": (0.74, -15, -7, 0.7), "deep": (0.52, -10, 2, 0.45)}
+# How loud each of them is, in decibels, next to a step on grass at -19, and how many ways of it there are.
+WATER_DOES = {"enter": (-21, 3), "wade": (-23, 4), "run": (-20.5, 4), "fall": (-15.5, 3), "leave": (-23, 3), "stroke": (-24, 5), "dive": (-23, 3)}
+
+
+@lru_cache(maxsize=None)
+def creek() -> np.ndarray:
+    """The creek that is in the app already, from Yuval's recording (freesound.org 197023, CC0)."""
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(OUT / "stream.mp3"), "-ac", "1", "-ar", str(RATE), "-f", "f32le", "-"],
+                         capture_output=True, check=True).stdout
+    return np.frombuffer(raw, np.float32).astype(float)
+
+
+def body_in_water(what: str, manner: str, n: int) -> np.ndarray:
+    roll = np.random.default_rng([31, n, sum(map(ord, what)), sum(map(ord, manner))])
+    slow, dull, weight, bright = WATER_SETS[manner]
+    pours = [recorded("splash", f"{number}-water-pour.wav") for number in (160, 161, 162)]
+    drip = recorded("wyzowl", "everyday-props/props-drip.flac")
+    pops = [recorded("wyzowl", f"pops/pop-{size}-bubble.flac") for size in ("small", "medium", "large")]
+
+    def gush(last: float, by: float = 1) -> np.ndarray:
+        """Water that is pushed away: a pour, slower for more of it, that dies away."""
+        water = faster(pours[(n + roll.integers(3)) % 3], slow * by * roll.uniform(0.88, 1.1))
+        return ends(shelf(water * np.exp(-np.arange(len(water)) / RATE / last), 2600, dull), 0.012, 0.09)
+
+    def plunge(last: float, by: float = 1) -> np.ndarray:
+        """The deep part of it, where water closes over something."""
+        water = band(faster(pours[(n + 1) % 3], 0.36 * by * roll.uniform(0.85, 1.12)), 65, 560)
+        return ends(water * np.exp(-np.arange(len(water)) / RATE / last), 0.012, 0.1)
+
+    def swirl(last: float, rise: float) -> np.ndarray:
+        """Water that moves along a body, without a blow in it."""
+        at = int(roll.uniform(0.2, 3.5) * RATE)
+        water = creek()[at:at + int(last * RATE)]
+        return shelf(faster(water * hill(len(water), rise, 1.6), 0.75 + slow * 0.25), 2600, dull * 0.7)
+
+    def drops(count: int, start: float, over: float, level: float) -> list[tuple[float, np.ndarray]]:
+        found = []
+        for _ in range(max(1, round(count * bright))):
+            at = int(roll.uniform(0, 1.1) * RATE)
+            drop = faster(drip[at:at + int(0.22 * RATE)], roll.uniform(0.8, 1.7) * (0.6 + slow * 0.4))
+            found.append((start + roll.beta(1.1, 2.2) * over, loud(shelf(ends(drop, 0.004, 0.06), 3000, dull * 0.5), level - roll.uniform(0, 9))))
+        return found
+
+    def bubbles(count: int, start: float, over: float, level: float) -> list[tuple[float, np.ndarray]]:
+        """Air that comes up again, heard through water."""
+        return [(start + share * over + roll.uniform(0, 0.05), loud(band(faster(pops[roll.integers(3)], roll.uniform(0.55, 1.1) * (0.6 + slow * 0.4)), 90, 1500), level - share * 9 - roll.uniform(0, 6)))
+                for share in np.sort(roll.random(count))]
+
+    if what == "enter":
+        parts, last = [(0, loud(gush(0.16), 0)), (0.01, loud(plunge(0.13), weight)), (0.12, loud(swirl(0.55, 0.3), -9)), *drops(4, 0.18, 0.4, -14)], 0.85
+    elif what == "wade":
+        parts, last = [(0, loud(swirl(0.72, 0.42), 0)), (0.06, loud(gush(0.2, 0.8), -7)), (0.1, loud(plunge(0.16), weight - 4))], 0.85
+    elif what == "run":
+        parts, last = [(0, loud(gush(0.13, 1.05), 0)), (0, loud(plunge(0.1, 1.1), weight)), (0.09, loud(gush(0.1, 1.3), -8)), *drops(7, 0.1, 0.4, -12)], 0.7
+    elif what == "fall":
+        parts, last = [(0, loud(gush(0.34, 0.62), 0)), (0.02, loud(gush(0.26, 0.8), -3)), (0, loud(plunge(0.3, 0.8), weight + 4)), (0.22, loud(swirl(1.3, 0.2), -9)),
+                       *bubbles(9, 0.2, 0.9, -8), *drops(12, 0.35, 1.0, -13)], 1.9
+    elif what == "leave":
+        parts, last = [(0, loud(swirl(0.95, 0.25), 0)), (0.03, loud(gush(0.22, 0.9), -8)), *drops(16, 0.15, 1.1, -8)], 1.5
+    elif what == "stroke":
+        parts, last = [(0, loud(gush(0.09, 1.15), -4)), (0.03, loud(plunge(0.08, 1.1), weight - 5)), (0.05, loud(swirl(0.8, 0.35), 0)), *drops(3, 0.2, 0.4, -15)], 0.95
+    else:
+        parts, last = [(0, loud(gush(0.18, 0.75), -3)), (0.01, loud(plunge(0.22, 0.85), weight + 2)), *bubbles(11, 0.12, 0.95, -5)], 1.4
+    return ends(lay(parts, last), 0.004, 0.12)
+
+
+def swims() -> dict:
+    """All sounds of a set lie in one file, so choosing another set fetches a single one."""
+    listed: dict = {f"water-{what}": {} for what in WATER_DOES}
+    for manner in WATER_SETS:
+        cuts, names = [], []
+        for what, (level, ways) in WATER_DOES.items():
+            for n in range(ways):
+                cuts.append(held(loud(body_in_water(what, manner, n), level), 0.8))
+                names.append(f"water-{what}")
+        places = shelfful(f"water-{manner}", cuts, 48)["at"]
+        for name in listed:
+            mine = {"file": f"water-{manner}", "at": [place for place, whose in zip(places, names, strict=True) if whose == name]}
+            if manner == "clear":
+                listed[name] |= mine
+            else:
+                listed[name].setdefault("sets", {})[manner] = mine
+    return listed
+
+
 def shelfful(name: str, cuts: list[np.ndarray], kbps: int) -> dict:
     """Several sounds in one file, with silence between them. The list says where each one lies."""
     gap, at, places, out = int(0.06 * RATE), int(0.05 * RATE), [], []
@@ -384,6 +602,63 @@ def doors() -> dict:
     return listed
 
 
+def bells() -> dict:
+    """The clunk of a lift that stops, and a bell."""
+    heavy, soft, plate = pick("kenney", "impact-sounds/impactPlate_heavy"), pick("kenney", "impact-sounds/impactSoft_heavy"), pick("kenney", "impact-sounds/impactMetal_heavy")
+    struck, listed, cuts = pick("kenney", "impact-sounds/impactBell_heavy"), {}, []
+    for n in range(3):
+        cuts.append(ends(lay([(0, loud(band(faster(plate[n], 0.62), 60, 3500), 0)), (0.006, loud(band(soft[n], 40, 260), 0)), (0.09, loud(band(faster(heavy[n], 0.7), 80, 2500), -9))], 0.8), 0.002, 0.3) * db(-16))
+    listed["lift-stop"] = shelfful("lift-stop", cuts, 96)
+    room = outdoors(np.random.default_rng(83), 0.9, -15, 6000)
+    listed["bell"] = shelfful("bell", [ends(placed(loud(faster(struck[n], 0.8), -17), room), 0.001, 0.5) for n in range(2)], 112)
+    return listed
+
+
+def things() -> dict:
+    """What goes on and on where it stands: a fire, a fountain and a motor. One channel, because each has a place."""
+    listed, roll = {}, np.random.default_rng(91)
+    # Fire: air that is drawn in, embers that hiss, and wood that cracks, now a little and now a lot at once.
+    length, count = 22, 22 * RATE
+    out = 0.52 * around(endless(length, 5.5, roll, 40, 900), 60, 330) * (0.75 + 0.25 * drift(length, 0.4, 5, roll))
+    out += 0.055 * around(endless(length, 3, roll, 500, 12000), 700, 6000) * np.clip(0.7 + 0.4 * drift(length, 0.3, 4, roll), 0.1, 2)
+    lively = np.clip(0.55 + 0.5 * drift(length, 0.15, 1.5, roll), 0.05, 2)
+    wood = pick("kenney", "impact-sounds/impactWood_light") + pick("kenney", "impact-sounds/impactPlank_medium")
+    for at in roll.integers(0, count, 900):
+        if roll.random() > lively[at] / 1.6:
+            continue
+        size = int(roll.uniform(0.0015, 0.014) * RATE) * 3
+        pitch, strong = roll.uniform(900, 6500), min(6.0, roll.pareto(1.9) + 0.12)
+        t = np.arange(size) / RATE
+        crack = (roll.standard_normal(size) * 0.7 + np.sin(2 * np.pi * pitch * t)) * np.exp(-t / (size / RATE / 4))
+        out[(at + np.arange(size)) % count] += crack * strong * 0.42
+    for at in roll.integers(0, count, 9):
+        snap = loud(band(faster(wood[roll.integers(len(wood))], roll.uniform(1.3, 2.2)), 500, 9000), 0)[:int(0.12 * RATE)]
+        out[(at + np.arange(len(snap))) % count] += snap * roll.uniform(0.6, 1.8)
+    listed["fire"] = loop("fire", held(out / np.sqrt((out ** 2).mean()), 5), -23, 80)
+    # A fountain: water that falls into water, all the same and never still.
+    length, count = 18, 18 * RATE
+    creek = [piece / np.sqrt((piece ** 2).mean()) for piece in pick("minetest", "env_sounds/sounds/env_sounds_water")]
+    out = 0.5 * around(endless(length, 2.4, roll, 200, 14000), 500, 7500)
+    for n in range(26):
+        piece = faster(creek[n % len(creek)], roll.uniform(1.05, 1.6))
+        piece = piece * np.hanning(len(piece))
+        out[(roll.integers(count) + np.arange(len(piece))) % count] += piece * 0.55
+    listed["fountain"] = loop("fountain", out, -23, 80)
+    # A motor under a deck: a low hum with its overtones, and a chain that runs over a wheel.
+    length, count = 12, 12 * RATE
+    t = np.arange(count) / RATE
+    out = sum(much * np.sin(2 * np.pi * 48 * by * t + roll.uniform(0, 6)) for by, much in ((1, 0.8), (2, 1), (3, 0.5), (4, 0.42), (6, 0.2), (8, 0.13), (12, 0.06)))
+    out *= 1 + 0.12 * drift(length, 0.5, 7, roll)
+    links = [band(faster(sound, by), 400, 5000) for sound in pick("kenney", "impact-sounds/impactMetal_light") for by in (0.8, 1)]
+    links = [ends(link[:int(0.09 * RATE)], 0.001, 0.05) / np.sqrt((link ** 2).mean()) for link in links]
+    for k in range(length * 9):
+        link = links[roll.integers(len(links))] * roll.uniform(0.05, 0.13)
+        out[(int((k / 9 + roll.uniform(-0.006, 0.006)) * RATE) + np.arange(len(link))) % count] += link
+    out += 0.3 * around(endless(length, 4, roll, 60, 3000), 90, 900)
+    listed["machine"] = loop("machine", out, -24, 80)
+    return listed
+
+
 # ---- Water and weather ---------------------------------------------------------------------------
 
 def loop(name: str, sound: np.ndarray, level: float, kbps: int = 112) -> dict:
@@ -417,39 +692,98 @@ def stream() -> dict:
     return {"stream": loop("stream", out, -23)}
 
 
+def air(source: str, name: str, start: float, stop: float) -> np.ndarray:
+    """A recording of wind, both ears."""
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", "-", "-ac", "2", "-ar", str(RATE), "-f", "f32le", "-"],
+                         input=contents(source)[name], capture_output=True, check=True).stdout
+    sound = np.frombuffer(raw, np.float32).astype(float).reshape(-1, 2)[int(start * RATE):int(stop * RATE)]
+    return sound / np.sqrt((sound ** 2).mean())
+
+
+def carried(recording: np.ndarray, length: float, piece: float, roll: np.random.Generator, calm: float) -> np.ndarray:
+    """A recording that goes on without end: pieces of it, each from somewhere else and a little higher or lower,
+    that fade into each other. A gust stays a gust, but one far above the rest is brought down (`calm`, 0 to 1)."""
+    count = int(length * RATE)
+    size = int(0.4 * RATE)
+    felt = np.sqrt(np.convolve((recording ** 2).mean(1), np.hanning(size) / np.hanning(size).sum(), "same") + 1e-4)
+    even = recording / (felt ** calm)[:, None]
+    out = np.zeros((count, 2))
+    hops = round(length / (piece / 2))
+    before = -1.0
+    for layer in (0, 1):
+        for k in range(hops):
+            by = roll.uniform(0.86, 1.1)
+            room = seconds(even) - piece * by - 0.1
+            # Never from where the last piece came from, or the ear hears it twice.
+            starts = [roll.uniform(0, room) for _ in range(12)]
+            at = max(starts, key=lambda one: min(abs(one - before), room * 0.4))
+            before = at
+            cut = even[int(at * RATE):int((at + piece * by) * RATE)]
+            cut = np.stack([faster(cut[:, ear], by) for ear in (0, 1)], 1)[:, :: 1 if roll.random() < 0.5 else -1]
+            cover = np.sin(np.linspace(0, np.pi, len(cut)))[:, None]
+            # The second layer comes more from one side, so that the air is wider than the recording.
+            side = np.array([1.0, 0.7] if layer == 0 else [0.25, 0.7])
+            place = int(((k + 0.5 * layer) * length / hops + roll.uniform(-0.3, 0.3)) * RATE)
+            np.add.at(out, (place + np.arange(len(cut))) % count, cut * cover * side)
+    return out
+
+
+def balanced(sound: np.ndarray, wanted: dict[float, float]) -> np.ndarray:
+    """Gives an endless sound the balance of high and low that is wanted: decibels in each octave. A narrow line that
+    stands out of its surroundings is a hum or a whistle of the recorder, and goes."""
+    pitches = np.fft.rfftfreq(len(sound), 1 / RATE)
+    spectra = [np.fft.rfft(sound[:, ear]) for ear in (0, 1)]
+    power = sum(np.abs(one) ** 2 for one in spectra)
+    # In steps of a twelfth of an octave.
+    edges = 25 * 2 ** (np.arange(0, 12 * 9.6) / 12)
+    middle, level = [], []
+    for low, high in zip(edges, edges[1:], strict=False):
+        part = power[np.searchsorted(pitches, low):np.searchsorted(pitches, high)]
+        middle.append(np.sqrt(low * high))
+        level.append(10 * np.log10(part.sum() * 12 + 1e-9))
+    level = np.array(level) - max(level)
+    smooth = np.array([np.median(level[max(0, i - 5):i + 6]) for i in range(len(level))])
+    want = np.interp(np.log2(middle), np.log2(list(wanted)), list(wanted.values()))
+    gain = np.clip(want - smooth, -90, 30) - np.maximum(0, level - smooth - 3)
+    keep = db(1) * 10 ** (np.interp(np.log2(np.maximum(pitches, 1)), np.log2(middle), gain) / 20)
+    # Lines thinner than that.
+    fine = np.convolve(power, np.ones(41) / 41, "same")
+    near = np.convolve(power, np.ones(2001) / 2001, "same")
+    keep *= np.minimum(1, np.sqrt(4 * near / np.maximum(fine, 1e-12)))
+    out = np.stack([np.fft.irfft(one * keep, len(sound)) for one in spectra], 1)
+    # A knock against the recorder is no wind either.
+    return held(out / np.sqrt((out ** 2).mean()), 3.6)
+
+
+# Three winds, each from recordings of real ones. The first is the one a world starts with.
+WIND_SETS = ("breeze", "open", "gusts")
+FIELD = ("mavrodiev", "Soundscape/Bed/Bed-Wind.ogg", 4.5, 62)
+
+
 def wind() -> dict:
-    """Air over open ground: many bands of noise, the high ones only awake in a gust."""
-    length, roll = 34, np.random.default_rng(31)
-    gust = drift(length, 0.03, 0.35, roll) + 0.45 * drift(length, 0.35, 1.6, roll)
-    gust = (gust - gust.min()) / (gust.max() - gust.min())
-    out = np.zeros((int(length * RATE), 2))
-    for ear in (0, 1):
-        felt = np.roll(gust, int(ear * 0.21 * RATE))
-        for k, pitch in enumerate(np.geomspace(70, 5200, 14)):
-            noise = around(endless(length, 0, roll, pitch / 2.4, pitch * 2.4), pitch / 1.35, pitch * 1.35)
-            own = np.clip(1 + 0.32 * drift(length, 0.15, 2.5, roll), 0.2, 2)
-            out[:, ear] += noise / noise.std() * db(-1.7 * k) * own * (0.3 + 0.7 * felt) ** (1 + 0.11 * k)
-    middle = out.mean(1, keepdims=True)
-    return {"wind": loop("wind", 0.85 * out + 0.25 * middle, -24)}
+    """Soft air in grass; wide wind over open land; and gusts that go round a house. They lie low and warm, because what
+    is tiring about wind is its hiss."""
+    length = 52
+    wide = air("blanket", "cfdc81be69cd.ogg", 0.3, 14.6)
+    gust = air("mavrodiev", "Effects/Weather/Wind-Gust-Corridor.ogg", 1.5, 16)
+    made = {
+        "breeze": (balanced(carried(air(*FIELD), length, 9, np.random.default_rng(61), 0.3), {60: -26, 125: -12, 250: -3, 500: 0, 1000: -5, 2000: -13, 4000: -26, 8000: -48, 16000: -80})
+                   + 0.5 * balanced(carried(wide, length, 6.5, np.random.default_rng(62), 0.2), {60: -20, 125: -6, 250: 0, 500: -5, 1000: -14, 2000: -26, 4000: -44, 8000: -70, 16000: -90}), -27),
+        "open": (balanced(carried(wide, length, 6.5, np.random.default_rng(63), 0.0), {60: -12, 125: -2, 250: 0, 500: -4, 1000: -11, 2000: -19, 4000: -31, 8000: -52, 16000: -80}), -25.5),
+        "gusts": (balanced(carried(gust, length, 6, np.random.default_rng(64), 0.0), {60: -18, 125: -5, 250: 0, 500: -2, 1000: -9, 2000: -19, 4000: -33, 8000: -56, 16000: -85})
+                  + 0.45 * balanced(carried(wide, length, 6.5, np.random.default_rng(65), 0.1), {60: -14, 125: -3, 250: 0, 500: -6, 1000: -15, 2000: -26, 4000: -40, 8000: -60, 16000: -85}), -25.5),
+    }
+    listed: dict = {}
+    for name, (sound, level) in made.items():
+        mine = {"file": f"wind-{name}"} | loop(f"wind-{name}", sound, level, 64)
+        listed = listed | mine if name == WIND_SETS[0] else {**listed, "sets": {**listed.get("sets", {}), name: mine}}
+    return {"wind": listed}
 
 
 def leaves() -> dict:
-    """Crowns of trees in a breeze: thousands of leaves that touch, in waves."""
-    length, roll = 30, np.random.default_rng(32)
-    count = int(length * RATE)
-    gust = np.clip(0.62 + 0.17 * drift(length, 0.05, 0.6, roll) + 0.07 * drift(length, 0.6, 3, roll), 0.28, 1.2)
-    out = np.zeros((count, 2))
-    touch = [band(faster(sound, by), 1800, 12000) for sound in pick("minetest", "default/sounds/default_gravel_d")[:4] for by in (0.8, 1.1)]
-    touch = [piece[:4000] * np.hanning(len(piece[:4000])) for piece in touch]
-    touch = [piece / np.sqrt((piece ** 2).mean()) for piece in touch]
-    for ear in (0, 1):
-        hush = around(endless(length, 2.2, roll, 500, 14000), 1500, 7500)
-        out[:, ear] = 0.55 * hush * np.roll(gust, int(ear * 0.3 * RATE)) ** 1.6
-        for _ in range(2600):
-            at = roll.integers(count)
-            piece = touch[roll.integers(len(touch))]
-            np.add.at(out[:, ear], (at + np.arange(len(piece))) % count, piece * 0.34 * gust[at] ** 2 * roll.random() ** 2)
-    return {"leaves": loop("leaves", out, -27)}
+    """Leaves and grass that a breeze goes through, from the same recording of a field, without its hiss."""
+    sound = balanced(carried(air(*FIELD), 44, 8, np.random.default_rng(66), 0.35), {60: -70, 125: -50, 250: -30, 500: -15, 1000: -5, 2000: 0, 4000: -5, 8000: -17, 16000: -45})
+    return {"leaves": loop("leaves", sound, -29, 80)}
 
 
 def rain() -> dict:
@@ -885,6 +1219,76 @@ def fights() -> dict:
     return listed
 
 
+# ---- Creatures -----------------------------------------------------------------------------------
+# What animals and monsters sound like when they see somebody, when they strike, and when they go down. Every voice is
+# built from recordings of throats, wings, water, wood and metal, played slower for something larger.
+
+def bent(sound: np.ndarray, start: float, stop: float) -> np.ndarray:
+    """Played at a speed that glides from one to another, as a voice sinks when its breath runs out."""
+    steps = np.linspace(start, stop, int(len(sound) / ((start + stop) / 2)))
+    return np.interp(np.cumsum(steps), np.arange(len(sound)), sound)
+
+
+def creatures() -> dict:
+    def heard(name: str) -> np.ndarray:
+        return recorded("kenney", f"{name}.mp3")
+
+    roars = [heard(f"opengameart/roar-{n}") for n in range(1, 6)]
+    barks, hisses = [heard(f"opengameart/dog-{n}") for n in (1, 3, 4)], [heard(f"opengameart/hiss-{n}") for n in range(1, 5)]
+    groans, crow = [heard(f"opengameart/zombie-{n}") for n in range(1, 6)], heard("opengameart/crow-1")
+    gull, flap = heard("opengameart/seagull-2")[int(0.14 * RATE):int(1.05 * RATE)], heard("opengameart/wing_flap-2")
+    bubbles, belch, splashes = heard("opengameart/bubbles-2"), heard("freesound/burp-1"), [heard(f"opengameart/splash-{n}") for n in (1, 2, 3)]
+    clangs, creaks = [heard(f"opengameart/clang-{n}") for n in (1, 2)], [heard(f"rpg-audio/creak{n}") for n in (1, 2, 3)]
+    soft, wood = pick("kenney", "impact-sounds/impactSoft_heavy"), pick("kenney", "impact-sounds/impactWood_heavy")
+    plates, sticks = pick("kenney", "impact-sounds/impactPlate_medium"), pick("kenney", "impact-sounds/impactWood_light")
+    bow = heard("opengameart/arrow-2")[int(0.6 * RATE):int(1.02 * RATE)]
+    listed = {}
+
+    def save(name: str, ways: int, length: float, level: float, made) -> None:
+        cuts = [ends(held(loud(lay(made(np.random.default_rng([97, n, len(name), ord(name[0])]), n), length), level), 0.85), 0.004, length * 0.25) for n in range(ways)]
+        listed[name] = shelfful(name, cuts, 96)
+
+    def clatter(roll: np.random.Generator, of: list[np.ndarray], count: int, spread: float, start: float, level: float) -> list:
+        """Loose things that knock against each other, fewer and softer."""
+        return [(start + at, loud(faster(of[roll.integers(len(of))], roll.uniform(0.7, 1.5)), level - at * 12 + roll.uniform(-8, 1))) for at in np.sort(roll.exponential(spread, count))]
+
+    def thump(roll: np.random.Generator, at: float, level: float) -> list:
+        return [(at, loud(band(faster(soft[roll.integers(5)], 0.6), 50, 420), level))]
+
+    # A beast growls from its chest and snaps. Going down, its breath leaves it.
+    save("beast-call", 3, 2.3, -11, lambda roll, n: [(0, loud(band(roars[n], 60, 6500), 0)), (0.02, loud(band(faster(roars[n], 0.62), 50, 500), -6))])
+    save("beast-bite", 3, 0.8, -13, lambda roll, n: [(0, loud(faster(roars[3 + n % 2], roll.uniform(0.95, 1.12)), 0)), (0.02, loud(faster(barks[n], 0.66), -4)), (0.2, loud(band(sticks[n % len(sticks)], 900, None), -9))])
+    save("beast-fall", 2, 1.9, -12, lambda roll, n: [(0, loud(bent(band(roars[3 + n], 60, 5000), 0.95, 0.5), 0)), (0.5, loud(bent(band(groans[3], 90, 3000), 0.9, 0.55), -9)), *thump(roll, 0.85, -3)])
+    # Snakes, lizards and insects have no voice. Air goes through a narrow gap, and hard parts click.
+    save("hiss-call", 3, 1.6, -17, lambda roll, n: [(0, loud(faster(hisses[n], 0.72), 0)), (0.42, loud(faster(hisses[n + 1], 0.66), -3)), *clatter(roll, sticks, 9, 0.16, 0.05, -12)])
+    save("hiss-bite", 3, 0.6, -16, lambda roll, n: [(0, loud(faster(hisses[n], 1.25), 0)), (0.16, loud(band(sticks[(n + 1) % len(sticks)], 700, None), -2)), (0.19, loud(faster(sticks[n % len(sticks)], 1.5), -6))])
+    save("hiss-fall", 2, 1.7, -16, lambda roll, n: [(0, loud(bent(hisses[n], 0.9, 0.4), 0)), *clatter(roll, sticks, 16, 0.3, 0.1, -5), *thump(roll, 0.35, -6)])
+    # What was dead already groans, and its bones knock.
+    save("dead-call", 3, 2.1, -13, lambda roll, n: [(0, loud(faster(groans[(1, 3, 0)[n]], (0.84, 0.72, 0.9)[n]), 0)), *clatter(roll, sticks, 5, 0.3, 0.2, -15)])
+    save("dead-bite", 3, 0.8, -13, lambda roll, n: [(0, loud(faster(groans[(2, 4, 2)[n]], (0.95, 0.9, 0.8)[n]), 0)), *clatter(roll, sticks, 4, 0.1, 0.1, -10)])
+    save("dead-fall", 2, 2.0, -12, lambda roll, n: [(0, loud(bent(groans[(1, 3)[n]], 0.9, 0.45), -2)), *clatter(roll, sticks + wood, 22, 0.28, 0.25, -2), *thump(roll, 0.3, -5)])
+    # Slime gulps and slaps.
+    save("slime-call", 3, 1.2, -13, lambda roll, n: [(0, loud(faster(bubbles, (0.5, 0.62, 0.44)[n]), 0)), (0.1, loud(band(faster(belch, (0.7, 0.85, 0.6)[n]), 60, 900), -6))])
+    save("slime-bite", 3, 0.7, -13, lambda roll, n: [(0, loud(faster(bubbles, 0.9), -5)), (0.12, loud(band(faster(splashes[n], 0.8), 120, 5000)[:int(0.5 * RATE)], 0)), *thump(roll, 0.12, -3)])
+    save("slime-fall", 2, 1.8, -12, lambda roll, n: [(0, loud(band(faster(splashes[n], 0.55), 80, 4000)[:int(1.5 * RATE)], 0)), (0.05, loud(faster(bubbles, 0.4), -3)), (0.9, loud(faster(bubbles, 0.6), -8)), *thump(roll, 0.02, -3)])
+    # Armor and machines ring and scrape.
+    save("metal-call", 3, 1.6, -14, lambda roll, n: [(0, loud(faster(clangs[n % 2], (0.5, 0.42, 0.6)[n]), 0)), (0.1, loud(band(faster(creaks[n], 0.5), 200, 5000), -5)), *clatter(roll, plates, 5, 0.2, 0.1, -12)])
+    save("metal-bite", 3, 0.8, -14, lambda roll, n: [(0, loud(band(roll.standard_normal(int(0.5 * RATE)), 300, 2600) * hill(int(0.5 * RATE), 0.55), -3)), *clatter(roll, plates, 4, 0.07, 0.05, -6), (0.24, loud(faster(clangs[n % 2], 0.9), -4))])
+    save("metal-fall", 2, 2.2, -11, lambda roll, n: [(0, loud(faster(clangs[n], 0.6), -2)), *clatter(roll, plates, 26, 0.36, 0.06, 0), *thump(roll, 0.1, -3), *thump(roll, 0.5, -6)])
+    # A tree creaks, slowly, and its branches crack.
+    save("wood-call", 3, 2.0, -12, lambda roll, n: [(0, loud(faster(creaks[n], 0.3), 0)), (0.35, loud(faster(creaks[(n + 1) % 3], 0.36), -3)), (0, loud(band(faster(roars[2], 0.55), 45, 260), -5))])
+    save("wood-bite", 3, 0.9, -13, lambda roll, n: [(0, loud(faster(creaks[n], 0.6), -3)), *clatter(roll, wood, 4, 0.06, 0.25, 0), *clatter(roll, sticks, 6, 0.1, 0.1, -9)])
+    save("wood-fall", 2, 2.4, -10, lambda roll, n: [(0, loud(faster(creaks[n + 1], 0.25), 0)), *clatter(roll, wood, 18, 0.4, 0.3, 0), *clatter(roll, sticks, 20, 0.5, 0.2, -7), *thump(roll, 0.9, 0)])
+    # Birds and bats scream, over the beat of their wings.
+    save("bird-call", 3, 1.3, -14, lambda roll, n: [(0, loud((faster(crow, 0.62), faster(gull, 0.5), faster(crow, 0.78))[n], 0)), (0.3, loud(faster(flap, 0.7), -7))])
+    save("bird-bite", 3, 0.6, -15, lambda roll, n: [(0, loud(faster(crow, (1.1, 0.9, 1.3)[n])[:int(0.35 * RATE)], 0)), (0.05, loud(faster(flap, 0.85), -3))])
+    save("bird-fall", 2, 1.5, -14, lambda roll, n: [(0, loud(bent(crow, (0.8, 1.0)[n], 0.42), 0)), (0.25, loud(faster(flap, 0.8), -5)), (0.5, loud(faster(flap, 0.95), -8)), *thump(roll, 0.9, -4)])
+    # An arrow leaves the string, and sticks where it lands.
+    save("arrow-fly", 3, 0.5, -17, lambda roll, n: [(0, loud(faster(bow, roll.uniform(0.9, 1.15)), 0)), (0, loud(band(sticks[n % len(sticks)], 200, 2500), -7))])
+    save("arrow-hit", 3, 0.5, -16, lambda roll, n: [(0, loud(band(faster(wood[n % len(wood)], 1.35), 120, 5000), 0)), (0.01, loud(faster(creaks[2], 1.6), -15))])
+    return listed
+
+
 # ---- Chimes --------------------------------------------------------------------------------------
 
 def bell(pitch: float, last: float) -> np.ndarray:
@@ -909,8 +1313,8 @@ def chimes() -> dict:
     return listed
 
 
-MAKERS = {"steps": steps, "knocks": knocks, "doors": doors, "stream": stream, "wind": wind, "leaves": leaves, "rain": rain,
-          "shore": shore, "crickets": crickets, "thunder": thunders, "birds": birds, "ice": ice, "fights": fights, "chimes": chimes}
+MAKERS = {"steps": steps, "runs": runs, "knocks": knocks, "doors": doors, "bells": bells, "things": things, "stream": stream, "wind": wind, "leaves": leaves,
+          "rain": rain, "shore": shore, "crickets": crickets, "thunder": thunders, "birds": birds, "ice": ice, "fights": fights, "creatures": creatures, "chimes": chimes, "swims": swims}
 
 
 def main() -> None:

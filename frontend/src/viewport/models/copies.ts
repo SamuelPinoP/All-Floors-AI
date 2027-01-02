@@ -19,12 +19,14 @@ export class Copies {
 
   /** `reach` says how many times its own size away a copy changes to the next level, and where it is too small to see. */
   constructor(readonly model: Model, readonly material: THREE.Material, private reach: number[], private coarser = 0) {
+    const hair = Boolean(model.layers);
     this.meshes = model.levels.map((geometry) => {
       const mesh = new THREE.InstancedMesh(geometry, material, 1);
       mesh.count = 0;
       mesh.name = model.name;
       mesh.frustumCulled = false;
-      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.castShadow = !hair;
+      mesh.receiveShadow = true;
       return mesh;
     });
   }
@@ -34,7 +36,10 @@ export class Copies {
     const shown: Copy[][] = this.meshes.map(() => []);
     for (const copy of copies) {
       const away = at.setFromMatrixPosition(copy.matrix).distanceTo(eye) / copy.size, level = this.reach.findIndex((reach) => away < reach);
-      if (level >= 0) shown[Math.min(this.meshes.length - 1, level + this.coarser)].push(copy);
+      if (level < 0) continue;
+      // Nobody sees single hairs from far away, so hair has fewer levels than what it grows on.
+      if (!this.model.layers) shown[Math.min(this.meshes.length - 1, level + this.coarser)].push(copy);
+      else for (let i = 0; i < this.model.layers; i++) shown[level + this.coarser]?.push(copy);
     }
     this.meshes.forEach((mesh, level) => {
       const list = shown[level], tinted = list.some(({ tint }) => tint);

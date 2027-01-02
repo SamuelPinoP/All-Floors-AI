@@ -44,7 +44,7 @@ def test_a_sentence_becomes_the_field_it_says(message, wanted):
 def test_a_field_changes_with_a_sentence(message, wanted):
     asked = read(message, WITH_DARK)
     assert asked and asked.spell and asked.spell.id == "spell_1" and asked.spell.field
-    assert asked.spell.field.model_dump() == pytest.approx({**DARK["field"], **wanted})
+    assert asked.spell.field.saved() == pytest.approx({**DARK["field"], **wanted})
 
 
 @pytest.mark.parametrize("message", [
@@ -59,9 +59,8 @@ def test_darkness_that_flies_is_said_to_be_missing():
 
 
 @pytest.mark.parametrize("message", [
-    "Create a spell that creates a ghost ship and it hits the enemy, the ship is 20 feet tall",
     "make a spell that turns the enemy into a frog",
-    "Add a spell on T that heals my friends",
+    "Add a spell on T that makes my friends invisible",
 ])
 def test_what_a_spell_cannot_be_yet_never_becomes_ice(message):
     asked = read(message, EMPTY)

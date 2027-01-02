@@ -1,17 +1,22 @@
 import * as THREE from "three";
 import type { AtmosphereSettings } from "../types";
 import { Clouds } from "./clouds";
+import { shadowTurns } from "./shadowTurns";
 import type { Quality } from "./quality";
 import { applySky, createSkyDomeMaterial, createSkyUniforms } from "./skyDome";
 import { createReflectionSky } from "./skyEnvironment";
 import { skyState, type SkyState } from "./skyModel";
-import { CLOUD_MARK, installWorldShading } from "./worldShading";
+import { AIR, CLOUD_MARK, HAZE_HEIGHT, installWorldShading } from "./worldShading";
 
 interface Layer {
   light: THREE.DirectionalLight;
   centre: THREE.Vector3;
   radius: number;
   direction: THREE.Vector3;
+  /** Something it shows changed. It is drawn again when its turn comes. */
+  stale: boolean;
+  /** When it was drawn last, in milliseconds. */
+  at: number;
 }
 
 /** The sun or moon, the sky around the world, its haze and the light it sends from all sides. */
@@ -50,7 +55,7 @@ export class LightRig {
       light.shadow.autoUpdate = false;
       light.shadow.radius = i === 0 ? 1.6 : 1.2;
       this.group.add(light, light.target);
-      this.layers.push({ light, centre: new THREE.Vector3(Infinity, 0, 0), radius: 0, direction: new THREE.Vector3() });
+      this.layers.push({ light, centre: new THREE.Vector3(Infinity, 0, 0), radius: 0, direction: new THREE.Vector3(), stale: false, at: 0 });
     }
     this.carrier.shadow.updateMatrices = () => undefined;
     this.carrier.visible = false;
@@ -75,12 +80,33 @@ export class LightRig {
   setWorld(size: number, tallest: number) {
     this.size = size;
     this.tall = Math.max(40, tallest);
-    this.invalidate();
+    for (const layer of this.layers) layer.radius = 0;
   }
 
   /** Where the light will come from at an hour, in the current weather. */
   lightAt(hour: number): readonly number[] {
     return this.settings ? skyState({ ...this.settings, hour }, this.size).lightDirection : [0.6, 0.5, 0.6];
+  }
+
+  /** Without haze, as when the whole world is looked at from outside. */
+  clear = false;
+
+  /** The colour and thickness of the water around the viewer's eyes. Null in the air. */
+  private sunk: { colour: number[]; density: number } | null = null;
+
+  /** The viewer's eyes are under water, or come out of it. */
+  dive(water: { colour: number[]; density: number } | null, eyes: number) {
+    this.dome.visible = !water;
+    this.sunk = water && { ...water, density: water.density / (Math.exp(-Math.max(eyes, -40) / HAZE_HEIGHT) + AIR) };
+    this.haze();
+  }
+
+  private haze() {
+    const { sunk, state } = this, fog = this.scene.fog;
+    if (!state || !(fog instanceof THREE.FogExp2)) return;
+    const [r, g, b] = sunk?.colour ?? state.haze;
+    fog.color.setRGB(r, g, b);
+    fog.density = sunk ? sunk.density : this.clear ? 0 : state.hazeDensity;
   }
 
   /** `gradual` is for a moving sun: its reflections are redrawn at most twice a second. */
@@ -98,9 +124,7 @@ export class LightRig {
       light.intensity = index === 0 ? state.lightIntensity : 0;
     });
     if (!(this.scene.fog instanceof THREE.FogExp2)) this.scene.fog = new THREE.FogExp2(0xffffff, 0);
-    const fog = this.scene.fog as THREE.FogExp2;
-    fog.color.setRGB(...state.haze);
-    fog.density = state.hazeDensity;
+    this.haze();
     this.renderer.toneMappingExposure = state.exposure;
     this.scene.environmentIntensity = state.skyIntensity;
     const key = [state.zenith, state.horizon, state.glow, state.sunDirection].flat().map((v) => v.toFixed(2)).join();
@@ -131,9 +155,14 @@ export class LightRig {
     this.scene.environmentIntensity = state.skyIntensity * (1 + lightning * 2.2);
   }
 
-  /** Redraw every shadow, after something in the world changed. */
+  /** Redraw every shadow in the next few pictures, one in each, after something in the world changed. */
   invalidate() {
-    for (const layer of this.layers) layer.radius = 0;
+    for (const layer of this.layers) { layer.stale = true; layer.at = -Infinity; }
+  }
+
+  /** Redraw every shadow soon, one after another, after things only got more or less detail. */
+  stale() {
+    for (const layer of this.layers) layer.stale = true;
   }
 
   /** Draw the sharpest shadows again in the next picture, though nothing moved. */
@@ -143,24 +172,32 @@ export class LightRig {
     this.renderer.shadowMap.needsUpdate = true;
   }
 
-  /** Call once per frame. `near` is the radius in metres that gets the sharpest shadows. */
-  update(delta: number, camera: THREE.Camera, focus: THREE.Vector3, near: number, moving: boolean, wind: THREE.Vector2) {
-    this.dome.position.copy(camera.position);
+  /** The sky stands around whoever looks. Call it before a picture from somewhere else is drawn. */
+  around(camera: THREE.Camera) { this.dome.position.copy(camera.position); }
+
+  /** Call once per frame. `near` is the radius in metres that gets the sharpest shadows. With `all`, no shadow waits for its turn. */
+  update(delta: number, camera: THREE.Camera, focus: THREE.Vector3, near: number, moving: boolean, wind: THREE.Vector2, all = false) {
+    this.around(camera);
     this.uniforms.cloudTime.value += delta;
     this.uniforms.cloudWind.value.copy(wind);
     if (!this.state) return;
     this.clouds?.update(delta, wind);
     const wanted = new THREE.Vector3(...this.state.lightDirection).normalize();
     const whole = this.size * 0.72, count = this.layers.length;
-    this.layers.forEach((layer, index) => {
+    const now = performance.now(), wishes = this.layers.map((layer, index) => {
       const last = index === count - 1;
       const radius = last ? whole : Math.min(whole, near * 4.5 ** index);
       const centre = last ? new THREE.Vector3() : focus;
       const turned = layer.direction.angleTo(wanted) > (index === 0 ? 0.0015 : 0.006);
       const moved = layer.centre.distanceTo(centre) > radius * (index === 0 && moving ? 0.002 : 0.16);
       const resized = Math.abs(layer.radius - radius) > radius * 0.12;
-      if (turned || moved || resized || (moving && index === 0)) this.place(layer, centre, layer.radius && !resized ? layer.radius : radius, wanted);
+      return { centre, radius: layer.radius && !resized ? layer.radius : radius, drawn: layer.radius > 0, at: layer.at,
+        wanted: turned || moved || resized || layer.stale, always: moving && index === 0 };
     });
+    for (const index of shadowTurns(wishes, now, all)) {
+      this.place(this.layers[index], wishes[index].centre, wishes[index].radius, wanted);
+      this.layers[index].at = now;
+    }
   }
 
   private place(layer: Layer, centre: THREE.Vector3, radius: number, direction: THREE.Vector3) {
@@ -188,6 +225,7 @@ export class LightRig {
     layer.centre.copy(centre);
     layer.radius = radius;
     layer.direction.copy(direction);
+    layer.stale = false;
   }
 
   hide() {

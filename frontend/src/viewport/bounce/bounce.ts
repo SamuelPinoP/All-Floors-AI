@@ -224,7 +224,7 @@ export class Bounce {
     uniforms.lampMap.value = lamps.map;
     uniforms.lampPlace.value.copy(lamps.shadow.matrix);
     if (!lamps.map) uniforms.lampShine.value = 0;
-    uniforms.wideShadow.value = wide.shadow.map?.texture ?? null;
+    uniforms.wideShadow.value = wide.shadow.map?.depthTexture ?? null;
     uniforms.shadowed.value = wide.shadow.map ? 1 : 0;
     uniforms.shadowPlace.value.copy(wide.shadow.matrix);
     for (let floor = from; floor < to; floor++) {

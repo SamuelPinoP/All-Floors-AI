@@ -26,6 +26,7 @@ const classic = { style: "classic", roof: "gable" };
 /** Every kind of building the app makes, each in a few sizes. */
 const EVERY: [string, SceneObject][] = [
   ...[1, 2, 3, 4, 5].map((seed): [string, SceneObject] => [`house ${seed}`, custom([9 + seed * 1.5, 7.5, 8 + seed], { ...classic, roof: seed % 3 ? "gable" : "hip", floors: 2, window_columns: 3, window_rows: 2, seed })]),
+  ...["gable", "hip"].map((roof, i): [string, SceneObject] => [`scary ${roof} manor`, custom([20, 10.5, 13], { style: "classic", roof, mood: "spooky", surprise: i ? "chest" : "crystal", floors: 1, window_columns: 6, window_rows: 1, seed: 21 + i })]),
   ["cottage", custom([6, 3.6, 5], { ...classic, floors: 1, window_columns: 2, window_rows: 1, seed: 8 })],
   ["shed", custom([3, 2.7, 3], { ...classic, floors: 1, window_columns: 1, window_rows: 1, seed: 4 })],
   ["garden room", custom([4, 3, 3], { floors: 1, window_columns: 1, window_rows: 1, seed: 4 })],
@@ -73,8 +74,8 @@ describe("the doors of buildings", () => {
     for (const rotation_y of [0, 0.7]) {
       const home = world([{ ...object, rotation_y }]).objects[0], inside = insideOf(home)!, stage = play(world([home]));
       expect(inside.doors.length).toBeGreaterThan(0);
-      expect(inside.doors.length).toBe(frameOf(planOf(home)).doors.length);
-      for (const door of inside.doors) {
+      expect(street(inside).length).toBe(frameOf(planOf(home)).doors.length);
+      for (const door of street(inside)) {
         const start = spot(home, door.x, door.z + 3);
         let step = go(stage, standing(start.x, start.z), spot(home, door.x, door.z - 1.4));
         expect(step.there, "in").toBe(true);
@@ -89,7 +90,7 @@ describe("the doors of buildings", () => {
 
   it.each(EVERY)("%s: a door that is closed stops you, and so do the walls", (_name, object) => {
     const home = world([object]).objects[0], inside = insideOf(home)!, preview = { ...world([home]), objects: [home, ...doorObjects(home)] };
-    for (const door of inside.doors) expect(canWalk(spot(home, door.x, door.z - 0.12), preview, undefined, inside.floor), "a closed door").toBe(false);
+    for (const door of street(inside)) expect(canWalk(spot(home, door.x, door.z - 0.12), preview, undefined, inside.floor), "a closed door").toBe(false);
     const { x, z, w, d } = inside.frame;
     for (let i = 0; i < 40; i++) {
       const u = x + (i / 39 - 0.5) * w, open = inside.doors.some((door) => u > door.x - (door.u1 - door.u0) / 2 && u < door.x + (door.u1 - door.u0) / 2);
@@ -148,6 +149,8 @@ describe("the doors of buildings", () => {
 
 const overlap = (a: { x0: number; x1: number; z0: number; z1: number }, b: typeof a) => Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 0.005 && Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0) > 0.005;
 const rooms = ({ rooms: list }: Inside) => list;
+/** The doors to the street. Others lead onto a roof (stairs.test.ts) or belong to a lift (lifts.test.ts). */
+const street = ({ doors }: Inside) => doors.filter(({ wall, kind }) => wall === undefined && kind !== "lift");
 
 describe("the rooms behind them", () => {
   it.each(EVERY)("%s: rooms have light, furniture that stands on its own, and space in front of every door", (_name, object) => {
@@ -174,7 +177,7 @@ describe("the rooms behind them", () => {
       for (const room of rooms(inside)) {
         const { x, z } = spot(home, (room.x0 + room.x1) / 2, (room.z0 + room.z1) / 2);
         expect(roomAt(home, x, 7 + inside.floor + 1.6, z)).toBe(room);
-        expect(roomAt(home, x, 7 + inside.ceiling + 0.3, z)).toBeNull();
+        expect(roomAt(home, x, 7 + inside.storeys[inside.storeys.length - 1].ceiling + 0.3, z)).toBeNull();
       }
       const out = spot(home, 0, home.size[2] / 2 + 1);
       expect(roomAt(home, out.x, 8.6, out.z)).toBeNull();
@@ -192,7 +195,8 @@ describe("the rooms behind them", () => {
       raise(shape, object, fine, false, undefined, { leaf: (leaf) => told.push(leaf) });
       const inside = insideOf(object)!;
       expect(told).toEqual(leavesOf(inside, planOf(object).look).map((_, i) => i));
-      expect(shape.hung.length).toBe(inside.doors.length);
+      // A lift's own doors are steel, whatever the building looks like.
+      expect(shape.hung.length).toBe(inside.doors.filter(({ kind }) => kind !== "lift").length);
       expect(shape.counts.leaves).toBeGreaterThan(0);
       expect(shape.counts.inside).toBeGreaterThan(100);
     }

@@ -104,7 +104,7 @@ def test_a_world_file_with_another_model_under_that_name_is_refused(with_model, 
     _, project, model = with_model
     (tmp_path / "bad").mkdir()
     (tmp_path / "bad" / f"{model}.glb").write_bytes(glb(node={"scale": [3, 3, 3]}))
-    raw = write_world(project, None, tmp_path / "bad")
+    raw = write_world(project, models=tmp_path / "bad")
     opened, _ = read_world(raw)
     with pytest.raises(WorldFileError, match="isn't the one it says"):
         take_models(raw, opened, tmp_path / "kept")

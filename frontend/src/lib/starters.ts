@@ -10,12 +10,15 @@ export interface Addable {
   thing: SceneObject | null;
   /** Which model made it, when AI did. */
   ai?: string;
+  /** What its picture belongs to, for a thing that can look different the next time. */
+  look?: string;
 }
 
 export const PERSON = "person";
-const YOURS = "Your models", HERE = "In this world";
+export const CREATED = "Created";
+const HERE = "In this world";
 /** People come after the trees. */
-const GROUPS = ["Homes", "City", "Trees and plants", "People", "For games", "Cars", "Street"];
+const GROUPS = ["Homes", "Walls", "City", "Trees and plants", "People", "Creatures", "For games", "Cars", "Street"];
 
 /** How many things in a world show the same brought model as this one, itself included. */
 export function copiesOf(thing: SceneObject, objects: SceneObject[]): number {
@@ -27,7 +30,7 @@ export function copiesOf(thing: SceneObject, objects: SceneObject[]): number {
 const brought = ({ recipe }: LibraryAsset) => Boolean(recipe.custom_mesh) || recipe.archetype === "own_model";
 
 const thingOf = (entry: LibraryAsset): SceneObject => ({
-  id: entry.id, label: entry.label, kind: entry.kind, category: entry.category, position: [0, 0, 0], size: entry.size, rotation_y: 0,
+  id: entry.id, label: entry.label, kind: entry.kind, category: entry.category, position: [0, 0, 0], size: entry.size, rotation_y: 0, ...(entry.prop_kind ? { prop_kind: entry.prop_kind } : {}),
   color: entry.recipe.materials.body, accent: entry.recipe.materials.trim, emissive: 0.1, asset: entry.recipe,
 }) as SceneObject;
 
@@ -36,8 +39,8 @@ const addable = (entry: LibraryAsset, group: string): Addable => ({
 });
 
 /**
- * What the Add panel shows, in order: models someone brought, things for any world, and what this world
- * was made with. Of a hundred trees that only differ in size, one is enough.
+ * What the Library of the Add panel shows, in order: things for any world, and what this world was made
+ * with. Of a hundred trees that only differ in size, one is enough. Models someone brought are under Created.
  */
 export function addables(starters: LibraryAsset[], library: LibraryAsset[], objects: SceneObject[]): Addable[] {
   const seen = new Set<string>(), here: Addable[] = [];
@@ -56,11 +59,23 @@ export function addables(starters: LibraryAsset[], library: LibraryAsset[], obje
     { id: PERSON, label: "Somebody new", group: "People", thing: null },
   ];
   return [
-    // Every version of a model that was changed in its place is kept, so that Undo works. Only what was kept on purpose is offered.
-    ...library.filter((entry) => brought(entry) && entry.source !== "Changed by you").map((entry) => addable(entry, YOURS)),
     ...offered.sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group)),
     ...here,
   ];
+}
+
+/** What somebody made or brought in, in any world, the newest first. */
+export const createdThings = (created: LibraryAsset[]): Addable[] => created.map((entry) => ({
+  ...(entry.recipe ? addable(entry, CREATED) : { id: entry.id, label: entry.label, group: CREATED, thing: null }),
+  look: `${entry.id} ${JSON.stringify([entry.size, entry.recipe?.params, entry.recipe?.materials])}`,
+}));
+
+/** Words such as "a small house" as a sentence for the chat. One that already says what to do stays as it is. */
+export function wish(words: string): string {
+  const said = words.trim().replace(/\s+/g, " ").replace(/[.!]+$/, "");
+  if (!said || /^(?:please |can you |could you |i want |i need |i'd like )*(?:add|create|make|build|put|place|give|generate|bring|draw|dig|plant|change|remove|turn|set|show)\b/i.test(said)) return said;
+  const named = /^(?:an?|the|some|another|one|two|three|four|five|six|seven|eight|nine|ten|\d+)\b/i.test(said) || /[^s]s$/i.test(said);
+  return `Add ${named ? "" : /^[aeiou]/i.test(said) ? "an " : "a "}${said[0].toLowerCase()}${said.slice(1)}`;
 }
 
 /** The change that puts one in the world. */

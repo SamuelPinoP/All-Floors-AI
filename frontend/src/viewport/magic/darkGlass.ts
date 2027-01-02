@@ -17,6 +17,27 @@ export interface Standing {
 /** Metres from one pane to the next, along the line. */
 const PANE = 3;
 const MOST = 160;
+/** One block of glass of a step along the line, in shares of the step's own width, length and height. */
+interface Block { across: number; wide: number; along: number; long: number; high: number; turn: number; dark: number; joins: number }
+const WHOLE: Block = { across: 0, wide: 1, along: 0, long: 1, high: 1, turn: 0, dark: 1, joins: 0 };
+/** Both its ends are closed, its left or right side lies against another block, or it's only darkness without any glass. */
+const CLOSED = 3, LEFT = 4, RIGHT = 8, HAZE = 16;
+/** How high the sides of a hall are, next to its middle. */
+const SIDES = 0.58;
+/** The blocks that stand at one step of a field. `t` is how far along the line that is, from 0 to 1. */
+export function blocksAt(form: FieldShape["form"], step: number, t: number): Block[] {
+  const roll = (k: number) => { const value = Math.sin(step * 127.1 + k * 311.7) * 43758.5453; return value - Math.floor(value); };
+  if (form === "rising") return [{ ...WHOLE, high: 0.28 + 0.72 * t, joins: CLOSED }];
+  if (form === "hall") return [
+    { ...WHOLE, wide: 0.46, joins: LEFT + RIGHT }, { ...WHOLE, across: -0.365, wide: 0.27, high: SIDES, joins: RIGHT }, { ...WHOLE, across: 0.365, wide: 0.27, high: SIDES, joins: LEFT },
+  ];
+  // Blades that lean away from each other on both sides of the way, and darkness that hangs between them.
+  if (form === "shards") return [
+    { ...WHOLE, dark: 0.45, high: 0.8, joins: HAZE },
+    ...[-1, 1].map((side, i): Block => ({ across: side * (0.24 + 0.16 * roll(i)), wide: 0.10 + 0.14 * roll(i + 2), along: 0.3 * (roll(i + 4) - 0.5), long: 0.30 + 0.25 * roll(i + 6), high: 0.55 + 0.6 * roll(i + 8), turn: side * (0.15 + 0.7 * roll(i + 10)), dark: 1, joins: CLOSED })),
+  ];
+  return [WHOLE];
+}
 /** How much of the darkness is left for a friend who stands in it. */
 const FRIENDS = 0.34;
 
@@ -43,7 +64,7 @@ const VERTEX = `
  */
 const FRAGMENT = `
   ${AROUND}
-    uniform float eyes, veil;
+  uniform float eyes, veil;
   flat varying vec3 vMiddle, vHalf;
   flat varying vec2 vAhead;
   flat varying vec4 vMore;
@@ -54,11 +75,17 @@ const FRAGMENT = `
   vec3 toWorld(vec3 v) { return vec3(v.x * vAhead.y + v.z * vAhead.x, v.y, -v.x * vAhead.x + v.z * vAhead.y); }
   /** The outer side a place lies on, or none for the side that joins the next pane. */
   vec3 sideAt(vec3 p) {
+    if (vMore.y > 15.5) return vec3(0.0);
     vec3 near = vHalf - abs(p);
     if (near.y < near.x && near.y < near.z) return vec3(0.0, sign(p.y), 0.0);
-    if (near.x < near.z) return vec3(sign(p.x), 0.0, 0.0);
+    if (near.x < near.z) {
+      // The middle of a hall is open to its sides as high as they are, and those are open to it all the way.
+      float joins = floor(vMore.y / 4.0);
+      bool open = joins > 2.5 ? p.y < vHalf.y * ${(2 * SIDES - 1).toFixed(3)} : joins > 1.5 ? p.x > 0.0 : joins > 0.5 && p.x < 0.0;
+      return open ? vec3(0.0) : vec3(sign(p.x), 0.0, 0.0);
+    }
     float side = sign(p.z);
-    return (side < 0.0 && mod(vMore.y, 2.0) > 0.5) || (side > 0.0 && vMore.y > 1.5) ? vec3(0.0, 0.0, side) : vec3(0.0);
+    return (side < 0.0 && mod(vMore.y, 2.0) > 0.5) || (side > 0.0 && mod(vMore.y, 4.0) > 1.5) ? vec3(0.0, 0.0, side) : vec3(0.0);
   }
   void main() {
     // Whoever is a friend sees well inside: their eyes get used to it.
@@ -115,6 +142,8 @@ const FRAGMENT = `
       } else {
         // Seen from inside, the world out there is dimmer, and the glass hardly shines.
         left *= mix(0.92, 0.42, dark) * (1.0 - 0.92 * bar);
+        // Out there even the sun on the sea is hidden from an enemy.
+        left *= exp(-veil * 7.0);
         add += glass * 0.12 * (1.0 - dark) * left + lit * skyLight * 0.05 * left;
       }
       // A new pane still glows.
@@ -160,7 +189,7 @@ export class DarkGlass extends THREE.Mesh<THREE.InstancedBufferGeometry, THREE.S
     if (defines.SKY_MAX_LOD !== sky.SKY_MAX_LOD) { Object.assign(defines, sky); this.material.needsUpdate = true; }
     let k = 0, inside = false;
     for (const { shape, x, z, ahead, reached, fallen } of fields) {
-      const count = Math.min(MOST - k, Math.max(1, Math.round(shape.long / Math.max(PANE, shape.long / 90)))), each = shape.long / count, turn = Math.atan2(ahead.x, ahead.z);
+      const most = Math.floor(MOST / blocksAt(shape.form, 0, 0).length), count = Math.max(1, Math.min(most, Math.round(shape.long / Math.max(PANE, shape.long / 90)))), each = shape.long / count, turn = Math.atan2(ahead.x, ahead.z);
       for (let i = 0; i < count; i++) {
         const middle = (i + 0.5) * each, mx = x + ahead.x * middle, mz = z + ahead.z * middle;
         // It rises when the line gets there, a little too far, and settles. When it falls it sinks, the far end last.
@@ -173,14 +202,20 @@ export class DarkGlass extends THREE.Mesh<THREE.InstancedBufferGeometry, THREE.S
           low = Math.min(low, ground); high = Math.max(high, ground);
         }
         // Panes differ a little in height, like stones that were set by hand.
-        const roll = Math.sin(i * 12.9898 + 4.1) * 43758.5453, uneven = (roll - Math.floor(roll) - 0.5) * Math.min(0.5, shape.high * 0.08);
-        const tall = (high - low + shape.high + uneven) * stands + 0.1;
-        this.place.setXYZW(k, mx, low - 0.1, mz, turn);
-        this.size.setXYZW(k, shape.wide, tall, each, shape.darkness);
-        this.more.setXYZW(k, i + 1, (i === 0 ? 1 : 0) + (i === count - 1 || reached < (i + 1) * each ? 2 : 0), (1 - risen) * 0.9 + 0.35 * Math.max(0, 1 - Math.abs(reached - (i + 1) * each) / (shape.long * 0.12 + 1)) * (reached < shape.long - 0.01 ? 1 : 0) + sinks * 0.5, 0);
-        const ex = eye.x - mx, ez = eye.z - mz;
-        if (Math.abs(ex * ahead.x + ez * ahead.z) < each / 2 && Math.abs(-ex * ahead.z + ez * ahead.x) < shape.wide / 2 && eye.y < low + tall) inside = true;
-        if (++k >= MOST) break;
+        const roll = Math.sin(i * 12.9898 + 4.1) * 43758.5453, uneven = (roll - Math.floor(roll) - 0.5) * Math.min(0.5, shape.high * 0.08), ends = (i === 0 ? 1 : 0) + (i === count - 1 || reached < (i + 1) * each ? 2 : 0);
+        const fresh = (1 - risen) * 0.9 + 0.35 * Math.max(0, 1 - Math.abs(reached - (i + 1) * each) / (shape.long * 0.12 + 1)) * (reached < shape.long - 0.01 ? 1 : 0) + sinks * 0.5;
+        for (const block of blocksAt(shape.form, i, count === 1 ? 1 : i / (count - 1))) {
+          if (k >= MOST) break;
+          const side = block.across * shape.wide, along = block.along * each, bx = mx - ahead.z * side + ahead.x * along, bz = mz + ahead.x * side + ahead.z * along;
+          const tall = (high - low + (shape.high + uneven) * block.high) * stands + 0.1, wide = block.wide * shape.wide, long = block.long * each;
+          this.place.setXYZW(k, bx, low - 0.1, bz, turn + block.turn);
+          this.size.setXYZW(k, wide, tall, long, shape.darkness * block.dark);
+          this.more.setXYZW(k, i + 1, block.joins % 4 === CLOSED ? block.joins : block.joins + ends, block.joins === HAZE ? 0 : fresh, 0);
+          const ex = eye.x - bx, ez = eye.z - bz;
+          if (Math.abs(ex * ahead.x + ez * ahead.z) < long / 2 && Math.abs(-ex * ahead.z + ez * ahead.x) < wide / 2 && eye.y < low + tall) inside = true;
+          k++;
+        }
+        if (k >= MOST) break;
       }
     }
     this.place.needsUpdate = this.size.needsUpdate = this.more.needsUpdate = true;

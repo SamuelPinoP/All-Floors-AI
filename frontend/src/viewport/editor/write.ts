@@ -66,7 +66,7 @@ export function writeDraft(source: Glb, draft: Draft, name: string): Uint8Array<
         ...(from ? structuredClone(source.json.meshes![from[0]].primitives[from[1]]) : { ...shape(geometry), attributes: { ...shape(geometry).attributes } }), material: material(surface, part.name),
       })),
     });
-    return { name: part.file ?? part.name, mesh: meshes.length - 1, translation: [...part.position], rotation: [...part.turn], scale: [...part.scale] };
+    return { name: part.file ?? part.name, mesh: meshes.length - 1, translation: [...part.position], rotation: [...part.turn], scale: [...part.scale], ...(part.pinned ? { extras: { turns_here: true } } : {}) };
   });
   json.meshes = meshes;
   json.nodes = [...nodes, { name, children: nodes.map((_, i) => i) }];

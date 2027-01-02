@@ -5,17 +5,19 @@ import type { Piece } from "./rooms";
 import { paint, type Paint, type Point, type Shape } from "./shape";
 
 /** What a home or a shop chose its furniture in. */
-export interface Taste { wood: Paint; dark: Paint; cloth: Paint; second: Paint; metal: Paint; paint: Paint; modern: boolean }
+export interface Taste { wood: Paint; dark: Paint; cloth: Paint; second: Paint; metal: Paint; paint: Paint; modern: boolean; gone: boolean }
 
 const WOODS = ["#b98a58", "#a87647", "#8a5d3b", "#c9a477", "#6f4a30"], CLOTHS = ["#5d7a78", "#a65f42", "#b98f3f", "#8a8f86", "#40566e", "#76886a", "#9a8f7e", "#7a4f55"];
 const LEAF = ["#3f6a35", "#4f7f3f", "#66954a", "#345a30"].map((tone) => new THREE.Color(tone)), WARM = new THREE.Color("#ffd9a0"), BLACK = paint("plain", "#1d1f21"), PALE = paint("plain", "#f2efe8");
 const POT = ["#b46a4a", "#e4ded2", "#5b6a70", "#33373a", "#c9a477"], BOOK = ["#8c3b32", "#2f4e63", "#d8cfb8", "#5c6b46", "#b98a3c", "#3b3a3d", "#7d5a72", "#c06a45", "#9fb0b3"];
 
-export function tasteOf(seed: number, modern: boolean): Taste {
+export function tasteOf(seed: number, modern: boolean, spooky = false): Taste {
+  // Sheets over the seats, and wood that has gone dark.
+  if (spooky) return { wood: paint("wood", "#4b382a"), dark: paint("wood", "#33261d"), cloth: paint("cloth", "#bdb8aa"), second: paint("cloth", "#a9a496"), metal: paint("plain", "#4d4333"), paint: paint("plain", "#5b5a52"), modern: false, gone: true };
   const roll = dice(seed * 71 + 29), wood = roll.pick(WOODS), cloth = roll.pick(CLOTHS);
   return {
     wood: paint("wood", wood), dark: paint("wood", roll.pick(["#5b3d29", "#4a3527", "#6f4a30"])), cloth: paint("cloth", cloth), second: paint("cloth", roll.pick(CLOTHS.filter((tone) => tone !== cloth))),
-    metal: paint("plain", modern ? "#2a2c2e" : roll.pick(["#2a2c2e", "#8a6f45"])), paint: paint("plain", roll.pick(["#e9e4d8", "#54685f", "#3f5468", "#d9d2c3", "#7d8b86"])), modern,
+    metal: paint("plain", modern ? "#2a2c2e" : roll.pick(["#2a2c2e", "#8a6f45"])), paint: paint("plain", roll.pick(["#e9e4d8", "#54685f", "#3f5468", "#d9d2c3", "#7d8b86"])), modern, gone: false,
   };
 }
 
@@ -70,10 +72,20 @@ function fronds(shape: Shape, x: number, y: number, z: number, high: number, rea
   }
 }
 
-function plant({ shape, w, h, roll, fine }: Kit) {
+function plant({ shape, w, h, roll, taste, fine }: Kit) {
   const r = w * 0.36, high = Math.min(0.42, h * 0.3);
   pot(shape, 0, 0, 0, r, high, plain(roll.pick(POT)), fine);
-  if (roll.chance(0.5)) fronds(shape, 0, high - 0.02, 0, h - high, w * 0.62, fine > 0 ? 15 : 8, roll);
+  if (taste.gone) {
+    // Nobody has watered it for years: a bare stem and a few twigs.
+    const dry = plain("#5a4a38");
+    shape.post(0, high - 0.02, h * 0.6, 0, 0.016, dry, 6, 0.008);
+    for (let i = 0; i < 9; i++) {
+      const turn = i * 2.4 + roll.range(-0.4, 0.4), y0 = h * roll.range(0.36, 0.58), long = h * roll.range(0.16, 0.34), up = roll.range(0.3, 1.1);
+      const tip: Point = [Math.cos(turn) * Math.cos(up) * long, y0 + Math.sin(up) * long, Math.sin(turn) * Math.cos(up) * long];
+      bar(shape, [0, y0, 0], tip, 0.007, 0.003, dry, 4);
+      if (fine > 0) bar(shape, [tip[0] * 0.6, y0 + (tip[1] - y0) * 0.6, tip[2] * 0.6], [tip[0] * 0.8 - Math.sin(turn) * long * 0.3, tip[1] + long * 0.1, tip[2] * 0.8 + Math.cos(turn) * long * 0.3], 0.004, 0.002, dry, 4);
+    }
+  } else if (roll.chance(0.5)) fronds(shape, 0, high - 0.02, 0, h - high, w * 0.62, fine > 0 ? 15 : 8, roll);
   else {
     shape.post(0, high - 0.02, h * 0.62, 0, 0.022, plain("#6a5137"), 6, 0.014);
     const size = 0.062;
@@ -110,7 +122,27 @@ function painting({ shape, w, h, roll, taste }: Kit) {
   // A little landscape or a few plain shapes.
   const a = -x + rim * 2.2, b = x - rim * 2.2, low = -y + rim * 2.2, high = y - rim * 2.2, o = z + 0.0335;
   const patch = (u0: number, v0: number, u1: number, v1: number, u2: number, v2: number, u3: number, v3: number, tone: string, up: number) => shape.face([[u0, v0, o + up * 0.0012], [u1, v1, o + up * 0.0012], [u2, v2, o + up * 0.0012], [u3, v3, o + up * 0.0012]], plain(tone));
-  if (roll.chance(0.55)) {
+  if (taste.gone) {
+    // Somebody whose face can't be made out any more, or the house itself by night.
+    const c = (a + b) / 2, u = (high - low) / 2, m = (low + high) / 2, half = Math.min((b - a) / 2, u);
+    const round = (x0: number, y0: number, wide: number, tall: number, tone: string, up: number) => {
+      const at = (i: number): [number, number] => [x0 + Math.cos(i * Math.PI / 6) * wide, y0 + Math.sin(i * Math.PI / 6) * tall];
+      for (let i = 0; i < 6; i++) { const [p, q, r, s] = [at(i), at(i + 1), at(11 - i), at(12 - i)]; patch(...p, ...q, ...r, ...s, tone, up); }
+    };
+    patch(a, low, b, low, b, high, a, high, roll.pick(["#2c2a24", "#24292a", "#2e2422"]), 0);
+    if (roll.chance(0.6)) {
+      patch(c - half * 0.72, low, c + half * 0.72, low, c + half * 0.34, m - u * 0.18, c - half * 0.34, m - u * 0.18, "#15130f", 1);
+      patch(c - half * 0.16, m - u * 0.24, c + half * 0.16, m - u * 0.24, c + half * 0.13, m + u * 0.1, c - half * 0.13, m + u * 0.1, "#8d8168", 2);
+      round(c, m + u * 0.3, half * 0.26, u * 0.36, "#9a8d72", 3);
+      for (const way of [-1, 1]) round(c + way * half * 0.1, m + u * 0.34, half * 0.05, u * 0.05, "#1a1713", 4);
+    } else {
+      round(c + half * 0.5, high - u * 0.42, half * 0.2, u * 0.2, "#c9c2a4", 1);
+      patch(a, low, b, low, b, low + u * 0.4, a, low + u * 0.55, "#14140f", 2);
+      patch(c - half * 0.62, low + u * 0.3, c + half * 0.3, low + u * 0.3, c + half * 0.3, m + u * 0.1, c - half * 0.62, m + u * 0.1, "#0f0e0c", 3);
+      patch(c - half * 0.74, m + u * 0.08, c + half * 0.42, m + u * 0.08, c - half * 0.16, m + u * 0.62, c - half * 0.18, m + u * 0.62, "#0f0e0c", 3);
+      patch(c - half * 0.3, low + u * 0.62, c - half * 0.12, low + u * 0.62, c - half * 0.12, low + u * 0.86, c - half * 0.3, low + u * 0.86, "#d9a441", 4);
+    }
+  } else if (roll.chance(0.55)) {
     const [sky, far, near, sun] = roll.pick([["#d9c6a4", "#8a9a93", "#4f6350", "#e8a25c"], ["#b8cad2", "#6f8a99", "#38505c", "#f0e3c4"], ["#e6c3a8", "#b0705a", "#5b3f45", "#f3e2b8"], ["#cfd6cf", "#7f9a7f", "#44604a", "#e9d08e"]]);
     const mid = low + (high - low) * roll.range(0.35, 0.5), c = (a + b) / 2, rise = (high - low) * 0.22, s = (high - low) * 0.09, sx = a + (b - a) * roll.range(0.25, 0.75), sy = high - s * 2.2;
     patch(a, low, b, low, b, high, a, high, sky, 0);
@@ -342,6 +374,46 @@ const MAKERS: Record<string, Maker> = {
     shape.post(0, h + 0.17, h + 0.36, -0.03, 0.12, paint("cloth", "#f0e6d2"), fine > 0 ? 16 : 8, 0.085);
     shape.light([[-0.08, h + 0.172, 0.05], [-0.08, h + 0.172, -0.11], [0.08, h + 0.172, -0.11], [0.08, h + 0.172, 0.05]], WARM);
   },
+  bath: ({ shape, w, d, h, fine }) => {
+    // A tub with an edge to sit on: four sides around the water, and a tap at one end.
+    const r = fine > 0 ? 0.035 : 0, rim = 0.09, low = 0.16, deep = h - 0.08;
+    shape.soft(-w / 2, 0, -d / 2, w / 2, deep - 0.05, d / 2 - 0.02, CHINA, 0.01, 0);
+    for (const [x0, x1, z0, z1] of [[-w / 2, w / 2, -d / 2, -d / 2 + rim], [-w / 2, w / 2, d / 2 - rim, d / 2], [-w / 2, -w / 2 + rim * 1.6, -d / 2 + rim, d / 2 - rim], [w / 2 - rim, w / 2, -d / 2 + rim, d / 2 - rim]]) shape.soft(x0, low, z0, x1, h, z1, CHINA, r);
+    shape.box(-w / 2 + rim, low, -d / 2 + rim, w / 2 - rim, deep - 0.06, d / 2 - rim, paint("enamel", "#cfe3e2"), { sides: false, back: false });
+    shape.post(-w / 2 + 0.07, h, h + 0.16, 0, 0.018, STEELY, fine > 0 ? 10 : 6);
+    shape.box(-w / 2 + 0.06, h + 0.13, -0.014, -w / 2 + 0.21, h + 0.158, 0.014, STEELY, { bottom: true });
+    for (const z of [-0.1, 0.1]) shape.post(-w / 2 + 0.07, h, h + 0.06, z, 0.026, STEELY, fine > 0 ? 10 : 6);
+  },
+  shower: ({ shape, w, d, h, fine }) => {
+    shape.soft(-w / 2, 0, -d / 2, w / 2, 0.09, d / 2, CHINA, fine > 0 ? 0.02 : 0);
+    shape.box(-w / 2 + 0.05, 0.6, -d / 2, -w / 2 + 0.07, h - 0.06, -d / 2 + 0.03, STEELY);
+    shape.box(-w / 2 + 0.05, h - 0.1, -d / 2 + 0.02, -w / 2 + 0.07, h - 0.08, -d / 2 + 0.32, STEELY, { bottom: true });
+    shape.post(-w / 2 + 0.06, h - 0.14, h - 0.1, -d / 2 + 0.32, 0.1, STEELY, fine > 0 ? 16 : 8, 0.03);
+    // Glass on the two open sides.
+    for (const [a, b] of [[[-w / 2, d / 2 - 0.02], [w / 2, d / 2 - 0.02]], [[w / 2 - 0.02, d / 2], [w / 2 - 0.02, -d / 2]]]) {
+      shape.screen([[a[0], 0.09, a[1]], [b[0], 0.09, b[1]], [b[0], h, b[1]], [a[0], h, a[1]]], a[1] === b[1] ? [0, 0, 1] : [1, 0, 0]);
+      shape.box(Math.min(a[0], b[0]) - 0.01, h - 0.02, Math.min(a[1], b[1]) - 0.01, Math.max(a[0], b[0]) + 0.01, h, Math.max(a[1], b[1]) + 0.01, STEELY, { bottom: true });
+    }
+  },
+  basin: ({ shape, w, d, h, taste, fine }) => {
+    const r = fine > 0 ? 0.012 : 0;
+    shape.soft(-w / 2 + 0.02, 0.12, -d / 2, w / 2 - 0.02, h - 0.14, d / 2 - 0.03, taste.wood, r, 0);
+    fronts(shape, -w / 2 + 0.04, w / 2 - 0.04, 0.15, h - 0.17, d / 2 - 0.03, 2, 1, taste.wood, taste.metal, r * 0.6);
+    // The bowl is what the raised edge leaves in the middle.
+    shape.soft(-w / 2, h - 0.14, -d / 2, w / 2, h - 0.05, d / 2, CHINA, r, 0);
+    for (const [x0, x1, z0, z1] of [[-w / 2, w / 2, -d / 2, -d / 2 + 0.12], [-w / 2, w / 2, d / 2 - 0.05, d / 2], [-w / 2, -w * 0.28, -d / 2 + 0.12, d / 2 - 0.05], [w * 0.28, w / 2, -d / 2 + 0.12, d / 2 - 0.05]]) shape.soft(x0, h - 0.06, z0, x1, h, z1, CHINA, r, 0);
+    shape.post(0, h, h + 0.17, -d / 2 + 0.07, 0.014, STEELY, fine > 0 ? 10 : 6);
+    shape.box(-0.012, h + 0.145, -d / 2 + 0.06, 0.012, h + 0.17, -d / 2 + 0.2, STEELY, { bottom: true });
+  },
+  toilet: ({ shape, w, d, h, fine }) => {
+    const r = fine > 0 ? 0.04 : 0, lid = paint("enamel", "#e9e7e0");
+    shape.soft(-w / 2 + 0.02, 0.4, -d / 2, w / 2 - 0.02, h - 0.03, -d / 2 + 0.17, CHINA, r * 0.7);
+    shape.soft(-w / 2, h - 0.04, -d / 2, w / 2, h, -d / 2 + 0.19, CHINA, r * 0.4, 0);
+    shape.box(-0.03, h, -d / 2 + 0.07, 0.03, h + 0.008, -d / 2 + 0.12, STEELY);
+    shape.soft(-w * 0.3, 0, -d / 2 + 0.1, w * 0.3, 0.3, d / 2 - 0.16, CHINA, r);
+    shape.soft(-w / 2 + 0.02, 0.26, -d / 2 + 0.15, w / 2 - 0.02, 0.41, d / 2, CHINA, r * 1.6);
+    shape.soft(-w / 2 + 0.015, 0.41, -d / 2 + 0.17, w / 2 - 0.015, 0.44, d / 2 + 0.005, lid, r * 0.35);
+  },
   wardrobe: ({ shape, w, d, h, taste, fine }) => {
     const r = fine > 0 ? 0.012 : 0;
     shape.soft(-w / 2, 0, -d / 2, w / 2, h, d / 2 - 0.02, taste.wood, r, 1, { bottom: true });
@@ -481,6 +553,104 @@ const MAKERS: Record<string, Maker> = {
       }
     }
   },
+  candles: ({ shape, h, roll }) => {
+    const iron = plain("#2b2826"), wax = plain("#e8e0c8"), flame = new THREE.Color("#ffb050");
+    shape.post(0, 0, 0.03, 0, 0.16, iron, 12);
+    shape.post(0, 0.02, h - 0.3, 0, 0.016, iron, 6);
+    shape.box(-0.17, h - 0.32, -0.012, 0.17, h - 0.3, 0.012, iron, { bottom: true });
+    for (const x of [-0.16, 0, 0.16]) {
+      const high = roll.range(0.1, 0.22);
+      shape.post(x, h - 0.3, h - 0.285, 0, 0.04, iron, 10);
+      shape.post(x, h - 0.29, h - 0.29 + high, 0, 0.02, wax, 8);
+      fire(shape, x, h - 0.28 + high, 0, 0.02, flame);
+    }
+  },
+  chest: ({ shape, w, d, h, roll, fine }) => {
+    const wood = paint("planks", "#6d4426"), band = paint("enamel", "#8a7440"), gold = paint("enamel", "#e0ad3a"), low = h * 0.5, r = fine > 0 ? 0.012 : 0, x = w / 2, z = d / 2;
+    shape.box(-x, 0, -z, x, 0.05, z, wood);
+    for (const [a, b, c, e] of [[-x, -z, x, -z + 0.05], [-x, z - 0.05, x, z], [-x, -z, -x + 0.05, z], [x - 0.05, -z, x, z]]) shape.soft(a, 0, b, c, low, e, wood, r, 0);
+    for (const u of [-x * 0.62, x * 0.62]) shape.soft(u - 0.035, 0, z - 0.004, u + 0.035, low + 0.004, z + 0.014, band, 0.004);
+    shape.soft(-0.07, low - 0.14, z, 0.07, low + 0.02, z + 0.03, band, 0.006);
+    // The lid stands open behind it, rounded like a barrel.
+    const steps = fine > 0 ? 8 : 4, high = h - low;
+    for (let i = 0; i < steps; i++) {
+      const p = (k: number, out: number): [number, number] => { const a = k / steps * Math.PI; return [low + high * (1 - Math.cos(a)) / 2, -z - 0.02 - Math.sin(a) * (0.2 + out)]; };
+      const [y0, a0] = p(i, 0), [y1, a1] = p(i + 1, 0), [, b0] = p(i, -0.05), [, b1] = p(i + 1, -0.05);
+      shape.face([[x, y0, a0], [-x, y0, a0], [-x, y1, a1], [x, y1, a1]], wood);
+      shape.face([[-x, y0, b0], [x, y0, b0], [x, y1, b1], [-x, y1, b1]], paint("cloth", "#6b2430"));
+    }
+    // A heap of coins, highest in the middle, with a few stones among them.
+    shape.box(-x + 0.05, 0.05, -z + 0.05, x - 0.05, low - 0.09, z - 0.05, gold);
+    for (let i = 0; i < (fine > 0 ? 70 : 16); i++) {
+      const u = roll.range(-1, 1), v = roll.range(-1, 1), y = low - 0.1 + 0.16 * (1 - u * u) * (1 - v * v) + roll.range(-0.01, 0.01);
+      shape.post(u * (x - 0.12), y, y + 0.014, v * (z - 0.12), 0.034, gold, 8);
+    }
+    for (const [u, v, tone] of [[-0.2, 0.05, "#c02a3a"], [0.16, -0.04, "#2f7fc0"], [0.03, 0.12, "#2f9a5a"]] as const) shape.soft(u, low + 0.02, v, u + 0.06, low + 0.075, v + 0.06, paint("enamel", tone), 0.025);
+  },
+  crystal: ({ shape, h, roll, fine }) => {
+    const stone = paint("stone", "#6d6a66"), foot = h * 0.42, tones = ["#7fd8ff", "#a98bff", "#66f0d0"], tone = roll.pick(tones), glass = paint("enamel", tone), glow = new THREE.Color(tone);
+    shape.post(0, 0, 0.08, 0, 0.36, stone, 8);
+    shape.post(0, 0.08, foot - 0.07, 0, 0.21, stone, 8, 0.17);
+    shape.post(0, foot - 0.07, foot, 0, 0.27, stone, 8);
+    const spike = (x: number, z: number, r: number, high: number, lean: number, turn: number) => {
+      const sides = 6, tip = (y: number, radius: number, i: number): Point => {
+        const a = i / sides * Math.PI * 2, off = lean * y;
+        return [x + Math.cos(turn) * off + Math.cos(a) * radius, foot + y, z + Math.sin(turn) * off - Math.sin(a) * radius];
+      };
+      for (let i = 0; i < sides; i++) {
+        const body: [Point, Point, Point, Point] = [tip(-0.02, r * 0.8, i), tip(-0.02, r * 0.8, i + 1), tip(high * 0.76, r, i + 1), tip(high * 0.76, r, i)], top = tip(high, 0, i);
+        const point: [Point, Point, Point, Point] = [body[3], body[2], top, top];
+        // Every other side shines, so its edges can be seen in the dark.
+        for (const corners of [body, point]) if (i % 2) shape.light(corners, glow); else shape.face(corners, glass);
+      }
+    };
+    spike(0, 0, 0.09, h - foot, 0, 0);
+    for (let i = 0; i < (fine > 0 ? 7 : 3); i++) { const a = i * 0.9 + roll.range(0, 0.4); spike(Math.cos(a) * 0.11, Math.sin(a) * 0.11, roll.range(0.035, 0.06), (h - foot) * roll.range(0.35, 0.68), 0.38, a); }
+  },
+  telescope: ({ shape, h, fine }) => {
+    const brass = paint("enamel", "#b98a3a"), oak = paint("wood", "#6b4426"), n = fine > 0 ? 16 : 8, top = h * 0.72;
+    for (let i = 0; i < 3; i++) {
+      const a = i * Math.PI * 2 / 3 + Math.PI / 2;
+      bar(shape, [Math.cos(a) * 0.4, 0, Math.sin(a) * 0.4], [0, top, 0], 0.024, 0.02, oak, 6);
+    }
+    shape.post(0, top - 0.06, top + 0.1, 0, 0.05, brass, n);
+    // It looks up and out of the window.
+    const way: Point = [0, 0.5, 0.87], at = (out: number): Point => [way[0] * out, top + 0.13 + way[1] * out, way[2] * out];
+    bar(shape, at(-0.4), at(-0.08), 0.034, 0.034, brass, n); bar(shape, at(-0.1), at(0.28), 0.046, 0.046, oak, n); bar(shape, at(0.26), at(0.6), 0.058, 0.058, brass, n);
+    for (const [from, to, r] of [[-0.45, -0.39, 0.042], [-0.12, -0.08, 0.052], [0.24, 0.29, 0.063], [0.57, 0.62, 0.068]]) bar(shape, at(from), at(to), r, r, brass, n);
+  },
+  gramophone: ({ shape, w, d, h, taste, fine }) => {
+    const brass = paint("enamel", "#c0903c"), dark = plain("#17181a"), n = fine > 0 ? 20 : 10, table = h * 0.5, r = fine > 0 ? 0.01 : 0, x = w / 2, z = d / 2;
+    shape.soft(-x, table - 0.04, -z, x, table, z, taste.dark, r, 0);
+    for (const u of [-x + 0.05, x - 0.09]) for (const v of [-z + 0.05, z - 0.09]) shape.box(u, 0, v, u + 0.04, table - 0.04, v + 0.04, taste.dark);
+    shape.soft(-0.2, table, -0.2, 0.2, table + 0.13, 0.2, taste.wood, r, 0);
+    shape.post(0, table + 0.13, table + 0.145, 0, 0.17, dark, n);
+    shape.post(0, table + 0.145, table + 0.149, 0, 0.05, paint("plain", "#a33a2c"), n);
+    bar(shape, [0.21, table + 0.07, 0], [0.31, table + 0.07, 0], 0.009, 0.009, brass, 6); bar(shape, [0.31, table + 0.07, 0], [0.31, table + 0.01, 0], 0.012, 0.012, brass, 6);
+    // The horn: a neck that bends up from behind, and a mouth like a flower.
+    const line: [Point, number][] = [[[0.1, table + 0.17, 0.02], 0.013], [[0.06, table + 0.2, -0.16], 0.016], [[0.02, table + 0.32, -0.23], 0.022], [[0, table + 0.44, -0.16], 0.04], [[-0.01, h - 0.2, 0.0], 0.085], [[-0.02, h - 0.13, 0.12], 0.16], [[-0.02, h - 0.1, 0.19], 0.25]];
+    for (let i = 0; i + 1 < line.length; i++) bar(shape, line[i][0], line[i + 1][0], line[i][1], line[i + 1][1], brass, n, i > 2);
+  },
+  old_book: ({ shape, w, d, h, roll, taste, fine }) => {
+    const page = plain("#e6d9b8"), ink = plain("#5a4a38"), r = fine > 0 ? 0.01 : 0, top = h * 0.8;
+    shape.soft(-w * 0.36, 0, -d * 0.36, w * 0.36, 0.06, d * 0.36, taste.dark, r);
+    shape.post(0, 0.05, top, 0, 0.06, taste.wood, fine > 0 ? 12 : 6, 0.045);
+    // A slanted desk that whoever reads looks down on.
+    const lift = 0.16, on = (u: number, v: number, up = 0): Point => [u, top + 0.02 + lift * (0.5 - v) + up, -d * 0.34 + d * 0.68 * v], slab = (u0: number, v0: number, u1: number, v1: number, a: number, b: number, look: Paint) => {
+      shape.face([on(u0, v1, b), on(u1, v1, b), on(u1, v0, b), on(u0, v0, b)], look, [[u0, -v1], [u1, -v1], [u1, -v0], [u0, -v0]]);
+      shape.face([on(u0, v1, a), on(u1, v1, a), on(u1, v1, b), on(u0, v1, b)], look); shape.face([on(u1, v0, a), on(u0, v0, a), on(u0, v0, b), on(u1, v0, b)], look);
+      shape.face([on(u1, v1, a), on(u1, v0, a), on(u1, v0, b), on(u1, v1, b)], look); shape.face([on(u0, v0, a), on(u0, v1, a), on(u0, v1, b), on(u0, v0, b)], look);
+    };
+    slab(-w / 2, 0, w / 2, 1, -0.04, 0, taste.wood);
+    slab(-w / 2, 0.94, w / 2, 1, 0, 0.04, taste.wood);
+    slab(-w * 0.4, 0.1, w * 0.4, 0.92, 0, 0.012, paint("cloth", roll.pick(["#5a1f24", "#26364a", "#2f4030"])));
+    for (const side of [-1, 1]) {
+      const a = side < 0 ? -w * 0.38 : 0.006, b = side < 0 ? -0.006 : w * 0.38;
+      slab(a, 0.13, b, 0.89, 0.012, 0.045, page);
+      if (fine > 0) for (let i = 0; i < 9; i++) slab(a + 0.025, 0.2 + i * 0.07, b - 0.025 - (i % 4 === 3 ? 0.06 : roll.range(0, 0.02)), 0.212 + i * 0.07, 0.045, 0.0465, ink);
+    }
+    for (const x of [-w / 2 + 0.04, w / 2 - 0.04]) { shape.post(x, top + 0.1, top + 0.21, -d * 0.3, 0.018, plain("#e8e0c8"), 8); fire(shape, x, top + 0.22, -d * 0.3, 0.018, new THREE.Color("#ffb050")); }
+  },
   workbench: (kit) => {
     const { shape, w, d, h, roll, fine } = kit, steel = paint("plain", "#4d565c"), top = paint("planks", "#a77b4c");
     shape.soft(-w / 2, h - 0.07, -d / 2, w / 2, h, d / 2, top, 0.008, 0);
@@ -518,7 +688,32 @@ const MAKERS: Record<string, Maker> = {
     shape.box(-w / 2, 0.121, d / 2 - 0.045, w / 2, 0.16, d / 2, paint("plain", "#d6a02c"));
   },
 };
-const STEELY = paint("enamel", "#b9bfc2");
+const STEELY = paint("enamel", "#b9bfc2"), CHINA = paint("enamel", "#f2f1ec");
+
+/** A round bar between two places, thicker at one end if asked. `hollow` ones show their inside too. */
+function bar(shape: Shape, a: Point, b: Point, r0: number, r1: number, look: Paint, sides: number, hollow = false) {
+  const way = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize(), u = new THREE.Vector3(0, 1, 0).cross(way);
+  if (u.lengthSq() < 1e-4) u.set(1, 0, 0);
+  const v = way.clone().cross(u.normalize()), at = (p: Point, r: number, i: number): Point => {
+    const t = i / sides * Math.PI * 2, c = Math.cos(t) * r, s = Math.sin(t) * r;
+    return [p[0] + u.x * c + v.x * s, p[1] + u.y * c + v.y * s, p[2] + u.z * c + v.z * s];
+  };
+  for (let i = 0; i < sides; i++) {
+    const corners: [Point, Point, Point, Point] = [at(a, r0, i), at(a, r0, i + 1), at(b, r1, i + 1), at(b, r1, i)];
+    shape.face(corners, look);
+    if (hollow) shape.face([corners[1], corners[0], corners[3], corners[2]], look);
+    else shape.face([at(b, r1, i), at(b, r1, i + 1), b, b], look);
+  }
+}
+
+/** A small flame that stands still, bright when the lamps are on. */
+function fire(shape: Shape, x: number, y: number, z: number, r: number, colour: THREE.Color) {
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI / 2, b = a + Math.PI / 2, on = (t: number): Point => [x + Math.cos(t) * r * 0.7, y + r * 1.1, z - Math.sin(t) * r * 0.7];
+    shape.light([[x, y, z], [x, y, z], on(b), on(a)], colour);
+    shape.light([on(a), on(b), [x, y + r * 3.6, z], [x, y + r * 3.6, z]], colour);
+  }
+}
 
 /** Builds one piece of furniture at its place. `floor` is the height of the room's floor. */
 export function makePiece(shape: Shape, piece: Piece, floor: number, taste: Taste, fine: number) {

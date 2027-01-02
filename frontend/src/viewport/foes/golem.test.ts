@@ -4,7 +4,7 @@ import { BLOW, Foe } from "../../engine/foes";
 import type { SceneObject } from "../../types";
 import type { Thud } from "../magic/earth";
 import { openModel } from "../models/library";
-import { Golem } from "./golem";
+import { Golem, stoneOf } from "./golem";
 
 // Read from the disk, without its pictures: there is no browser here to open them.
 vi.mock("../models/files", () => ({ readModel: async (name: string) => {
@@ -80,5 +80,18 @@ describe("the stone golem", () => {
     run(3.5);
     for (const name of ["head", "chest", "hips", "handL", "handR"]) expect(height(name), name).toBeLessThan(1.1);
     expect(thuds.length).toBeGreaterThan(5);
+  });
+});
+
+describe("the colours of a golem", () => {
+  it("are its own, and its model's as long as nobody changed them", () => {
+    const plain = stoneOf({ color: "#8d9196", accent: "#ff8a3c" });
+    expect(plain.glow).toBeNull();
+    expect(plain.body.toArray().every((part) => Math.abs(part - 1) < 0.01)).toBe(true);
+    const ice = stoneOf({ asset: { materials: { body: "#c9dfe8", glow: "#7fe3ff" } }, color: "#8d9196", accent: "#ff8a3c" } as unknown as Parameters<typeof stoneOf>[0]);
+    expect(ice.glow!.getHexString()).toBe("7fe3ff");
+    expect(ice.body.b).toBeGreaterThan(ice.body.r);
+    // A very dark or very light one still has its cracks and its moss.
+    expect(stoneOf({ color: "#000000", accent: "" }).body.r).toBeCloseTo(0.05);
   });
 });

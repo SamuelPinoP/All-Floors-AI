@@ -1,9 +1,9 @@
 import type { ChatStreamEvent, LibraryAsset, Maps, Place, Project, ProjectSummary, StreamEvent, SystemInfo, Together } from "./types";
+import type { Spell } from "./engine/spells";
 import type { LocalAi } from "./lib/localAi";
 import type { Maker, MakerJob } from "./lib/maker";
 import type { PictureLook } from "./lib/pictures";
 import type { Seen } from "./lib/usePicture";
-import type { PlayQuest } from "./viewport/playSession";
 
 export interface GameOptions {
   title: string;
@@ -51,8 +51,25 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
   });
   if (!response.ok) throw response.status < 500 ? new Refused(await errorMessage(response)) : new Error(await errorMessage(response));
-  return (await response.json()) as T;
+  // Some answers are only "done", with nothing in them.
+  return (response.status === 204 ? undefined : await response.json()) as T;
 }
+
+/** One file that goes to another program: what it's called, which recording it is, and how loud. */
+export interface SentFile { name: string; heard?: string; loud: number }
+/** A folder on this PC with something that went to another program, and what lies in it now. */
+export interface Handover {
+  id: string; of: string; label: string; program: string; made: string; folder: string;
+  /** The object that a model belongs to. */
+  thing?: string;
+  files: SentFile[];
+  found: Array<{ name: string; state: "same" | "changed" | "new"; bytes: number }>;
+  /** Files that can't be heard, such as a project of the other program. */
+  others: string[];
+}
+
+/** A spell that any world can have. */
+export interface KeptSpell { id: string; spell: Omit<Spell, "id"> }
 
 /** Somebody in the world, and what was said before. */
 export interface Meeting { greeting: string; turns: Array<{ you: string; they: string }> }
@@ -64,6 +81,14 @@ export const api = {
     request<{ say: string; source: "local AI" | "rules"; project: Project | null }>(`/api/projects/${id}/people/${encodeURIComponent(person)}/talk`, {
       method: "POST", body: JSON.stringify(said),
     }),
+  moreDesigns: (id: string, turn: string, wish: { like?: string; answer?: string }) =>
+    request<{ project: Project }>(`/api/projects/${id}/designs/${turn}/more`, { method: "POST", body: JSON.stringify(wish) }),
+  /** Puts a design in the world. `spot` is where somebody clicked for it to stand, and the way it faces. */
+  pickDesign: (id: string, turn: string, design: string, lookingAt?: [number, number], spot?: { at: [number, number]; turn: number }, playFrom?: [number, number, number]) =>
+    request<{ project: Project }>(`/api/projects/${id}/designs/${turn}/pick`, { method: "POST", body: JSON.stringify({ design, looking_at: lookingAt, play_from: playFrom, ...spot }) }),
+  /** Puts a design into Created, for any world, without placing it. */
+  keepDesign: (id: string, turn: string, design: string) =>
+    request<unknown>(`/api/projects/${id}/designs/${turn}/keep`, { method: "POST", body: JSON.stringify({ design }) }),
   forget: (id: string, person: string) =>
     request<unknown>(`/api/projects/${id}/people/${encodeURIComponent(person)}/talks`, { method: "DELETE" }),
   assets: (id: string) => request<{ assets: LibraryAsset[] }>(`/api/projects/${id}/assets`),
@@ -71,6 +96,42 @@ export const api = {
     request<LibraryAsset>(`/api/projects/${id}/assets/import`, {
       method: "POST", body: JSON.stringify({ name, license, text }),
     }),
+  /** Keeps a sound file on this PC and says what it is called there. */
+  /** Makes a folder on this PC for something that goes to another program. */
+  sendFurther: (what: { project: string; of: string; thing?: string; label: string; program: string; files: SentFile[] }) =>
+    request<Handover>("/api/further", { method: "POST", body: JSON.stringify(what) }),
+  putFurther: async (place: string, name: string, file: Blob) => {
+    const answer = await reach(`/api/further/${place}/${encodeURIComponent(name)}`, { method: "PUT", body: file });
+    if (!answer.ok) throw new Error(await errorMessage(answer));
+  },
+  /** What went out from a world, and what changed in each folder since. */
+  sentFurther: (id: string) => request<{ sent: Handover[] }>(`/api/projects/${id}/further`),
+  lookFurther: (place: string) => request<Handover>(`/api/further/${place}`),
+  fetchFurther: async (place: string, name: string) => {
+    const answer = await reach(`/api/further/${place}/${encodeURIComponent(name)}`);
+    if (!answer.ok) throw new Error(await errorMessage(answer));
+    return answer.arrayBuffer();
+  },
+  /** Which of the suggested programs are on this PC. */
+  programsHere: () => request<{ installed: string[] }>("/api/programs"),
+  startFurther: (place: string, program: string) => request<{ started: boolean }>(`/api/further/${place}/start/${program}`, { method: "POST" }),
+  /** Opens the folder in the PC's own file window. */
+  showFurther: (place: string) => request<{ shown: boolean }>(`/api/further/${place}/show`, { method: "POST" }),
+  endFurther: async (place: string) => {
+    const answer = await reach(`/api/further/${place}`, { method: "DELETE" });
+    if (!answer.ok) throw new Error(await errorMessage(answer));
+  },
+  /** What somebody made or brought in, in any world, the newest first. */
+  created: () => request<{ created: LibraryAsset[] }>("/api/created"),
+  nameCreated: async (id: string, name: string) => { const answer = await reach(`/api/created/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) }); if (!answer.ok) throw new Error(await errorMessage(answer)); },
+  dropCreated: async (id: string) => { const gone = await reach(`/api/created/${id}`, { method: "DELETE" }); if (!gone.ok) throw new Error(await errorMessage(gone)); },
+  /** Spells that were kept for any world. */
+  keptSpells: () => request<{ spells: KeptSpell[] }>("/api/spells"),
+  keepSpell: (spell: Spell) => request<KeptSpell>("/api/spells", { method: "POST", body: JSON.stringify(spell) }),
+  dropSpell: async (id: string) => { const gone = await reach(`/api/spells/${id}`, { method: "DELETE" }); if (!gone.ok) throw new Error(await errorMessage(gone)); },
+  keepSound: (file: Blob) => request<{ file: string }>("/api/sounds", {
+    method: "POST", body: file, headers: { "Content-Type": "application/octet-stream" },
+  }),
   /** A GLB file with its own pictures. */
   importModel: (id: string, name: string, license: string, file: Blob) =>
     request<LibraryAsset>(`/api/projects/${id}/assets/model?${new URLSearchParams({ name, license })}`, {
@@ -89,7 +150,7 @@ export const api = {
     request<Project>(`/api/projects/${id}/place`, { method: "PUT", body: JSON.stringify({ x, z, size_m, turn }) }),
   leaveMaster: (id: string) => request<Project>(`/api/projects/${id}/place`, { method: "DELETE" }),
   /** A changed version of an object's model, in its place. `every` changes all copies of a model that somebody brought. `exact`: the file was saved by the studio, at its real size. `said` is the chat message that asked for it, and its answer. */
-  bringBack: (id: string, object: string, file: Blob, every: boolean, exact = false, said?: { message: string; reply: string }) =>
+  bringBack: (id: string, object: string, file: Blob, every: boolean, exact = false, said?: { message: string; reply: string } | { version: string; program: string }) =>
     request<{ project: Project; changes: Array<{ object_id?: string; feature_id?: string }> }>(`/api/projects/${id}/objects/${encodeURIComponent(object)}/model?${new URLSearchParams({ every: String(every), exact: String(exact), ...said })}`, {
       method: "POST", body: file, headers: { "Content-Type": "model/gltf-binary" },
     }),
@@ -125,6 +186,8 @@ export const api = {
   openWorld: (file: Blob) => request<Project>("/api/worlds", {
     method: "POST", body: file, headers: { "Content-Type": "application/octet-stream" },
   }),
+  /** A copy of the clearing, a small place that ships with the studio. */
+  openClearing: () => request<Project>("/api/samples/clearing", { method: "POST" }),
   /** What a world can become in this studio. */
   gameKinds: () => request<{ browser: boolean; windows: boolean }>("/api/games"),
   /** The world as a game that plays without the studio, zipped. */
@@ -138,9 +201,6 @@ export const api = {
   rebuild: (id: string) => request<Project>(`/api/projects/${id}/rebuild`, { method: "POST" }),
   restoreEditHistory: (id: string, cursor: number) =>
     request<Project>(`/api/projects/${id}/edits/history/${cursor}`, { method: "POST" }),
-  playQuest: (id: string, objectId: string) => request<PlayQuest>(`/api/projects/${id}/play/quest`, {
-    method: "POST", body: JSON.stringify({ object_id: objectId }),
-  }),
   loadModel: () => request<Record<string, unknown>>("/api/system/model/load", { method: "POST" }),
   localAi: () => request<LocalAi>("/api/local-ai"),
   startLocalAi: () => request<LocalAi>("/api/local-ai/start", { method: "POST" }),
@@ -184,11 +244,14 @@ export async function chatStream(
   lookingAt: [number, number] | undefined,
   /** Where Play begins, as x and z, and the way the player looks then. An enemy to fight stands ahead of it. */
   playFrom: [number, number, number] | undefined,
+  /** Where the person looks from, as x and z, so that "to the left" is their left. */
+  lookingFrom: [number, number] | undefined,
   onEvent: (event: ChatStreamEvent) => void,
+  signal?: AbortSignal,
 ): Promise<void> {
   return postStream(`/api/projects/${projectId}/chat/stream`, {
-    message, selected_object_id: selectedObjectId, looking_at: lookingAt, play_from: playFrom,
-  }, onEvent);
+    message, selected_object_id: selectedObjectId, looking_at: lookingAt, play_from: playFrom, looking_from: lookingFrom,
+  }, onEvent, signal);
 }
 
 async function postStream<T>(
