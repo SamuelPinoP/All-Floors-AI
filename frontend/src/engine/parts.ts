@@ -79,6 +79,8 @@ export interface FoePart {
   moves?: FoeMoves;
   /** What it does to whoever it goes for, the one it likes best first. Without any it strikes. */
   attacks?: FoeAttack[];
+  /** How many metres it likes to stay away from whoever it fights. It circles them there. Without one it comes as close as its attacks need. */
+  keeps?: number;
   /** What hurts it twice as much, and what hardly gets through. */
   weak?: Element[];
   tough?: Element[];
@@ -91,6 +93,8 @@ export interface FoeAttack {
   element?: "ice" | "fire" | "lightning";
   moves?: Moves;
   count?: number;
+  /** What its light is coloured in, such as fire that is cold and blue. */
+  color?: string;
 }
 
 /** Somebody on the player's side. */

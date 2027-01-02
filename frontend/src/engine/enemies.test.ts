@@ -119,6 +119,40 @@ describe("an enemy made of anything", () => {
     expect(all.away()).toBeGreaterThan(3.4);
   });
 
+  it("circles whoever it fights, as far away as it likes to be, and looks at them", () => {
+    const all = begin([chest("a", 0, -20, { keeps: 9, speed: 2.6, moves: "float", strength: 0, attacks: [{ how: "cast" }] })]), far: number[] = [], sides = new Set<number>();
+    let went = 0, before = [0, -20];
+    all.run(40, (time) => {
+      const foe = all.foe();
+      if (time > 12) { far.push(all.away()); went += Math.hypot(foe.x - before[0], foe.z - before[1]); sides.add(Math.round(Math.atan2(foe.x, foe.z) * 2)); if (foe.doing === "walk") expect(Math.cos(foe.turn - Math.atan2(-foe.x, -foe.z))).toBeGreaterThan(0.8); }
+      before = [foe.x, foe.z];
+    });
+    expect(Math.min(...far)).toBeGreaterThan(6.5);
+    expect(Math.max(...far)).toBeLessThan(11.5);
+    expect(went).toBeGreaterThan(15);
+    expect(sides.size).toBeGreaterThan(3);
+    expect(all.count("cast")).toBeGreaterThan(4);
+    // Somebody who comes close drives it away.
+    const close = begin([chest("a", 0, -4, { keeps: 9, speed: 2.6, attacks: [{ how: "throw" }] })]);
+    close.run(8);
+    expect(close.away()).toBeGreaterThan(7);
+  });
+
+  it("turns round where it can't go on", () => {
+    // A wall on its right, all the way.
+    const wall: Place = { height: () => 0, open: (x) => x < 2, way: () => null }, all = begin([chest("a", 0, -9, { keeps: 9, attacks: [{ how: "throw" }] })], [], wall);
+    let right = -9;
+    all.run(25, () => { right = Math.max(right, all.foe().x); });
+    expect(right).toBeLessThan(2);
+    expect(all.foe().x).not.toBeCloseTo(right, 1);
+  });
+
+  it("colours its spell", () => {
+    const all = begin([chest("a", 0, -9, { attacks: [{ how: "cast", color: "#63d2ff" }] })]);
+    all.run(3, () => all.fight.casts.length);
+    expect(all.fight.casts[0].spell.look).toMatchObject({ color: "#63d2ff", size: 1 });
+  });
+
   it("does all that it can do, and likes the first best", () => {
     const all = begin([chest("a", 0, -12, { strength: 0, attacks: [{ how: "throw" }, { how: "cast" }] })]), used = new Map<string, number>();
     let before = all.foe().doing;
@@ -227,6 +261,6 @@ describe("a body without joints", () => {
 
 it("leaves the golem and people to those who draw them", () => {
   const stiff = (more: Partial<SceneObject>) => begin([chest("a", 0, -9, {}, more)]).foe().stiff;
-  expect([stiff({}), stiff({ prop_kind: "golem" }), stiff({ kind: "person" })]).toEqual([true, false, false]);
+  expect([stiff({}), stiff({ prop_kind: "golem" }), stiff({ prop_kind: "wraith" }), stiff({ kind: "person" })]).toEqual([true, false, false, false]);
   expect(Object.values(ATTACKS).every(({ lands, over }) => lands < over)).toBe(true);
 });

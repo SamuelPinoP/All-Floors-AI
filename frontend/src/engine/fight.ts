@@ -468,6 +468,7 @@ export class Fight {
     // One that can't see goes for the place where the last step was.
     const [gx, gz] = dark && foe.heard ? [foe.heard.x, foe.heard.z] : [x, z], dx = gx - foe.x, dz = gz - foe.z, far = Math.hypot(dx, dz);
     const attack = foe.awake && level ? this.picks(foe, far, [gx, gz]) : null;
+    if (foe.keeps && foe.awake && far > 0.3 && (foe.rests || !attack)) return this.circle(foe, dt, slow, [gx, gz], far);
     if (attack) {
       this.stand(foe, dt);
       foe.turn = turnTo(foe.turn, Math.atan2(dx, dz), dt * 2.6 * slow);
@@ -485,6 +486,25 @@ export class Fight {
       if (foe.awake) foe.turn = turnTo(foe.turn, Math.atan2(dx, dz), dt * 1.8);
     }
     this.put(foe, live);
+  }
+
+  /** It goes round somebody as far away as it likes to be, and looks at them all the while. */
+  private circle(foe: Foe, dt: number, slow: number, [x, z]: Spot, far: number) {
+    if ((foe.turns -= dt) <= 0) {
+      // Every few seconds it may go the other way.
+      foe.turns = 2.5 + 3 * chance(foe.attacked, foe.home.position[0]);
+      if (chance(foe.attacked + 11, foe.home.position[2] + foe.turns) < 0.4) foe.round *= -1;
+    }
+    if (foe.doing !== "walk") foe.begin("walk");
+    const ahead = [(x - foe.x) / far, (z - foe.z) / far], near = Math.max(-1, Math.min(1, (far - foe.keeps) / 2)), side = foe.round * Math.sqrt(1 - near * near * 0.9);
+    foe.turn = turnTo(foe.turn, Math.atan2(ahead[0], ahead[1]), dt * 3.2 * slow);
+    foe.pace += (foe.speed * slow - foe.pace) * (1 - Math.exp(-dt * 3));
+    const { x: wasX, z: wasZ } = foe, step = foe.pace * dt;
+    this.step(foe, (ahead[0] * near + ahead[1] * side) * step, (ahead[1] * near - ahead[0] * side) * step);
+    // A wall or water in the way turns it round.
+    if (Math.hypot(foe.x - wasX, foe.z - wasZ) < step * 0.35 && foe.turns < 2.4) { foe.round *= -1; foe.turns = 2.5; }
+    const live = this.foes.find((item) => item.foe === foe)?.live;
+    if (live) this.put(foe, live);
   }
 
   private wake(foe: Foe) {
@@ -620,9 +640,10 @@ export class Fight {
 
   /** An enemy casts a spell of its own at somebody. */
   private conjure(foe: Foe, prey: Prey, away: number) {
-    const { element = "fire", moves, count = element === "ice" ? 6 : element === "fire" ? 2 : 1 } = foe.attack, id = ++this.made;
+    const { element = "fire", moves, color, count = element === "ice" ? 6 : element === "fire" ? 2 : 1 } = foe.attack, id = ++this.made;
     const spell: Spell = {
       id: `${foe.home.id} casts`, name: foe.home.label, key: "", element, way: element === "lightning" && !moves ? "fall" : "throw", moves, count, damage: foe.strength / count, aim: "look", reach: 60, cooldown: 0,
+      ...(color ? { look: { color, bright: 1, size: 1, speed: 1, trail: 1, light: 1, loud: 1, pitch: 1 } } : {}),
     };
     const ahead = away > 0.01 ? { x: (prey.x - foe.x) / away, z: (prey.z - foe.z) / away } : { x: Math.sin(foe.turn), z: Math.cos(foe.turn) };
     const cast: Cast = { id, spell, part: 0, time: 0, bolts: layOut(spell, id), target: null, goal: [prey.x, prey.y, prey.z], ahead, ends: Infinity, ended: false, by: { foe, to: [] } };

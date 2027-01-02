@@ -59,7 +59,11 @@ export class FightSound {
         else if (event.what === "stuns") at("bolt-charge", x, z, 0.7, 1.15);
         else if (event.what === "blinds") at("ice-frost", x, z, 0.7, 0.5);
         else if (event.what === "sees") at("golem-roar", x, z, 0.6, size * 1.1);
-        else at(({ notices: "golem-roar", swings: "golem-swing", slams: "golem-slam", falls: "golem-fall" } as const)[event.what], x, z, event.what === "swings" ? 0.8 : 1, size);
+        else if (event.foe.home?.prop_kind === "wraith" && event.what !== "slams") {
+          // Nothing of a wraith is heavy. It rings like cold glass far away, and its cloak rushes.
+          at(event.what === "falls" ? "ice-burst" : "ice-form", x, z, event.what === "swings" ? 0.5 : 0.9, event.what === "falls" ? 0.55 : 0.42);
+          if (event.what !== "notices") at("golem-swing", x, z, 0.5, 0.8);
+        } else at(({ notices: "golem-roar", swings: "golem-swing", slams: "golem-slam", falls: "golem-fall" } as const)[event.what], x, z, event.what === "swings" ? 0.8 : 1, size);
       } else if ("field" in event) {
         // Panes ring as they rise, one after the other along the line, and all break at the end.
         const { field: { x, z, ahead, shape } } = event;

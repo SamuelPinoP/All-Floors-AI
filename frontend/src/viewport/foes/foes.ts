@@ -6,10 +6,11 @@ import { openModel } from "../models/library";
 import type { Bodies } from "../magic/magic";
 import { Golem } from "./golem";
 import { Stones } from "./stones";
+import { Wraith } from "./wraith";
 
 /** The enemies of a world while it's played. */
 export class Foes extends THREE.Group implements Bodies {
-  private golems = new Map<Foe, Golem>();
+  private golems = new Map<Foe, Golem | Wraith>();
   private gone = false;
   private stones = new Stones();
   /** Settles once their models are here, or couldn't come. */
@@ -19,17 +20,19 @@ export class Foes extends THREE.Group implements Bodies {
     super();
     this.name = "Enemies";
     this.add(this.stones);
+    for (const { foe } of fight.foes) if (foe.home.prop_kind === "wraith") this.bring(new Wraith(foe));
     // Other enemies are drawn where their kind is: things with the rest of what moves, and people with the people.
     const golems = fight.foes.filter(({ foe }) => foe.home.prop_kind === "golem");
     this.ready = !golems.length ? Promise.resolve() : openModel("props", "stone_golem").then((model) => {
       if (this.gone) return;
-      for (const { foe } of golems) {
-        const golem = new Golem(model, foe);
-        this.golems.set(foe, golem);
-        this.add(...golem.all);
-      }
+      for (const { foe } of golems) this.bring(new Golem(model, foe));
       this.update(0, new THREE.Vector3());
     }).catch((reason) => trouble(`The enemies can't be shown: ${reason instanceof Error ? reason.message : String(reason)}`));
+  }
+
+  private bring(body: Golem | Wraith) {
+    this.golems.set(body.foe, body);
+    this.add(...body.all);
   }
 
   /** Everything where it is now. Gives what came down hard, such as a foot. */

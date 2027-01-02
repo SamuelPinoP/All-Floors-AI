@@ -104,7 +104,8 @@ Rules:
   Never add an update_object to color a newly added object. Its ID does not exist yet.
 - For props, use the specific kind directly: bench, streetlight, vehicle, planter,
   crate, vending_machine, dumpster, antenna, billboard, or neon_sign. Never use "prop".
-- For games there are door, platform, coin, button, flag, signpost, ball, barrel, block and golem (an enemy). They
+- For games there are door, platform, coin, button, flag, signpost, ball, barrel, block, golem and
+  wraith (enemies). They
   already do what they are for;
   add behaviour (and text for a signpost) to add_object for another one, such as lift or moving on a platform.
 - People never use add_object, update_object or move_object. Use add_person and direct_person with

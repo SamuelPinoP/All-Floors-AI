@@ -104,6 +104,7 @@ export function BehaviourEditor({ object, objects, busy, edit }: { object: Scene
         <Amount label="Its speed" unit="m/s" value={foe.speed ?? 1.7} max={8} disabled={busy} onSave={(speed) => setFoe({ speed })} />
         <Amount label="Sees you from" unit="m" value={foe.notice ?? 22} max={200} disabled={busy} onSave={(notice) => setFoe({ notice })} />
       </div>
+      <Amount label="Stays this far away (0 comes close)" unit="m" value={foe.keeps ?? 0} max={40} disabled={busy} onSave={(keeps) => setFoe({ keeps })} />
       <Amount label="Hears you walk from" unit="m" value={foe.hears ?? 0} max={200} disabled={busy} onSave={(hears) => setFoe({ hears })} />
       <FoeEditor foe={foe} busy={busy} onChange={setFoe} />
     </>}

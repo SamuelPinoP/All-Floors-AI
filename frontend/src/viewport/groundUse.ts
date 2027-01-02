@@ -30,7 +30,8 @@ export function groundUse(preview: Pick<Preview, "objects" | "roads" | "terrain"
     return t * t * (3 - 2 * t);
   };
   for (const object of preview.objects) {
-    if (object.kind === "person") continue;
+    // Whoever gets up and goes leaves no bare spot behind.
+    if (object.kind === "person" || object.parts?.foe) continue;
     const [x, , z] = object.position;
     if (object.kind === "tree") {
       const small = object.foliage && ["grass", "moss", "shrub"].includes(object.foliage.species);
