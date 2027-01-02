@@ -22,7 +22,7 @@ BUILDING_STYLES = ["futuristic", "cyberpunk", "industrial", "modular", "resident
 ROAD_NETWORKS = ["grid", "radial", "organic", "minimal", "none"]
 PROP_KINDS = ["streetlight", "vending_machine", "neon_sign", "billboard", "bench",
               "vehicle", "planter", "crate", "antenna", "dumpster"]
-SPECIES = ["pine", "broadleaf", "palm", "mixed", "dead", "dry"]
+SPECIES = ["pine", "broadleaf", "palm", "mixed", "dead", "dry", "oak", "birch", "willow", "poplar", "apple"]
 SNOW = ["auto", "none", "peaks", "covered"]
 TIMES = ["dawn", "day", "dusk", "night"]
 WEATHERS = ["clear", "overcast", "foggy", "rain", "storm", "snow"]
@@ -57,7 +57,8 @@ PROP_ALIASES = {
     "dumpster": "dumpster",
 }
 SPECIES_ALIASES = {
-    "pine": "pine", "conifer": "pine", "broadleaf": "broadleaf", "oak": "broadleaf",
+    "pine": "pine", "conifer": "pine", "broadleaf": "broadleaf", "oak": "oak", "birch": "birch",
+    "willow": "willow", "poplar": "poplar", "apple": "apple", "orchard": "apple",
     "palm": "palm", "mixed": "mixed", "dead": "dead", "bare": "dead",
     "dry": "dry", "scrub": "dry", "shrub": "dry", "cact": "dry", "desert": "dry",
 }
@@ -496,7 +497,7 @@ def normalize_blueprint(
             "sidewalks": _bool(road_raw.get("sidewalks"), True),
         },
         "props": props,
-        "vegetation": {"species": species, "count": vegetation_count},
+        "vegetation": {"species": species, "count": vegetation_count, "kinds": True},
         "people": {"count": min(60, max(0, round(_number((raw.get("people") or {}).get("count"), float(people)))))},
         "water": water,
         "lighting": {

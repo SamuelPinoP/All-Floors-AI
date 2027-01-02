@@ -46,6 +46,7 @@ Then type a change under **Change this world**, such as `Add a modern building 1
 Everyday changes happen at once, and the local AI isn't asked:
 
 - `Add three benches by the road.` `Add a small red car here.` `Put a car and two crates in front of the house.`
+- `Add an old oak by the lake and a row of birches.` `Plant a row of ten poplars along the road.` `Add an orchard.` `Add three young willows here.`
 - `Make it bigger.` `Make the house twice as tall.` `Make the bench 3 m wide.` `Make all the cars blue.`
 - `Move it 10 meters north.` `Move the bench a bit to the left.` `Move the car to the lake.` `Turn it around.`
 - `Delete the bench.` `Remove all the trees.` `Undo that.`

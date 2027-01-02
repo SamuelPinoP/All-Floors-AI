@@ -21,8 +21,9 @@ AROUND = 120
 FEW = 12
 # How many things nobody asked about are given with their numbers, and how common a thing may be to be one of them.
 UNASKED, COMMON = 24, 8
-# Lines for the rest. What is left after them goes into one line for each kind.
-MOST_LINES = 10
+# Lines for the rest, and how many where there is hardly any room. What is left after them goes into one line for
+# each kind.
+MOST_LINES, SPARE_LINES = 10, 8
 
 # What people call things, next to what the studio calls them.
 CALLED = {
@@ -127,15 +128,15 @@ def choose(
         rows.append(made)
         taken.add(obj.get("id"))
         spent += cost
-    return rows, _lines(groups, taken)
+    return rows, _lines(groups, taken, MOST_LINES if spent + lines <= room else SPARE_LINES)
 
 
-def _lines(groups: dict[tuple[str, str], list[dict[str, Any]]], taken: set[Any]) -> list[dict[str, Any]]:
+def _lines(groups: dict[tuple[str, str], list[dict[str, Any]]], taken: set[Any], most: int) -> list[dict[str, Any]]:
     left = sorted(((key, rest) for key, members in groups.items()
                    if (rest := [obj for obj in members if obj.get("id") not in taken])), key=lambda one: -len(one[1]))
-    told = [(kind, label, rest) for (kind, label), rest in left[:MOST_LINES]]
+    told = [(kind, label, rest) for (kind, label), rest in left[:most]]
     others: dict[str, list[dict[str, Any]]] = {}
-    for (kind, _), rest in left[MOST_LINES:]:
+    for (kind, _), rest in left[most:]:
         others.setdefault(kind, []).extend(rest)
     told += [(kind, "others", rest) for kind, rest in others.items()]
 

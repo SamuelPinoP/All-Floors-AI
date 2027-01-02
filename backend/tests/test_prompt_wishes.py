@@ -161,6 +161,6 @@ def test_the_local_models_plan_is_held_to_the_prompt() -> None:
     plan, notes = normalize_blueprint(planned, ISLAND + " Add a few benches, no street lights and no people.")
     assert plan["buildings"]["count"] == 0
     assert plan["roads"] == {"network": "none", "width_m": 12, "main_roads": 0, "sidewalks": True}
-    assert plan["vegetation"] == {"species": "palm", "count": 60}  # the prompt gives no amount
+    assert plan["vegetation"] == {"species": "palm", "count": 60, "kinds": True}  # the prompt gives no amount
     assert plan["props"] == [{"kind": "bench", "count": 3}]
     assert any("buildings: left out" in note for note in notes)

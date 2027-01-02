@@ -83,6 +83,7 @@ const FRAGMENT = /* glsl */ `
   in vec4 vGrain; in vec3 vFace, vRun; in float vHigh;
   uniform vec2 depths;
   uniform bool ribbed;
+  uniform vec2 teeth;
   // How high the ribs of a leaf stand: one along its middle, and pairs that run to its edge.
   float ribs(vec2 p) {
     float middle = smoothstep(0.12, 0.0, abs(p.x)), pair = fract((p.y * 1.05 - abs(p.x) * 0.24) * 8.0) - 0.5;
@@ -91,7 +92,7 @@ const FRAGMENT = /* glsl */ `
   void main() {
     bool leaf = vGrain.w >= 0.0;
     // A finely toothed edge.
-    if (leaf && ribbed && abs(vGrain.x) > 0.985 - 0.10 * fract(vGrain.y * 17.0)) discard;
+    if (leaf && ribbed && abs(vGrain.x) > 0.985 - teeth.x * fract(vGrain.y * teeth.y)) discard;
     vec3 face = normalize(vFace);
     if (face.z < 0.0) face = -face;
     vec3 colour = vec3(0.62, 0.42, 0.30);
@@ -119,6 +120,8 @@ const FRAGMENT = /* glsl */ `
 export interface Foliage {
   /** Broad leaves have ribs and a toothed edge, needles don't. */
   ribbed: boolean;
+  /** How deep the teeth of a broad leaf are, and how many there are. */
+  teeth?: [number, number];
   sprigs: THREE.BufferGeometry[];
   boughs: { wood: THREE.BufferGeometry; sprigs: THREE.Matrix4[] }[];
   /** How far back and forward the leaves of a sprig and of a bough reach, to shade the ones behind. */
@@ -152,7 +155,7 @@ export function photograph(renderer: THREE.WebGLRenderer, foliage: Foliage, side
     if (!at.length) return;
     const material = keep(new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3, side: THREE.DoubleSide, vertexShader: VERTEX, fragmentShader: FRAGMENT,
-      uniforms: { ribbed: { value: foliage.ribbed }, cell: { value: new THREE.Vector2(cell % 2, Math.floor(cell / 2)) }, depths: { value: new THREE.Vector2(...depths) } },
+      uniforms: { ribbed: { value: foliage.ribbed }, teeth: { value: new THREE.Vector2(...foliage.teeth ?? [0.10, 17]) }, cell: { value: new THREE.Vector2(cell % 2, Math.floor(cell / 2)) }, depths: { value: new THREE.Vector2(...depths) } },
     }));
     const mesh = keep(new THREE.InstancedMesh(geometry, material, at.length));
     at.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));

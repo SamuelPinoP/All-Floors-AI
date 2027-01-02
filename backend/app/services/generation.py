@@ -1255,9 +1255,10 @@ class GenerationService:
                 applied, reply = {"project": project, "changes": []}, None
                 try:
                     if quick.commands:
+                        batch = SceneEditBatch.model_validate({"commands": quick.commands})
                         applied = await self._apply_edits_unlocked(
-                            project_id, SceneEditBatch.model_validate({"commands": quick.commands}), message,
-                            replace(asked, at=quick.at))
+                            project_id, batch, message,
+                            replace(asked, at=quick.at, placed=tuple(batch.commands) if quick.placed else ()))
                 except (SceneEditError, ValidationError) as exc:
                     reply = str(exc) if isinstance(exc, SceneEditError) else "I can't make that with these measures."
                 engine = self._chat_fallback_engine(

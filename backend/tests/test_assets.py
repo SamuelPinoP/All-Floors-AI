@@ -19,6 +19,7 @@ from app.engines.assets import (
     decorate_assets,
     _building_recipe,
 )
+from app.engines.tree_kinds import KINDS as TREE_KINDS
 from app.engines.blockout import build_preview
 from app.orchestrator.normalize import normalize_blueprint
 from app.orchestrator.planner import build_plan, execute_plan
@@ -302,6 +303,7 @@ EXPECTED_PARAMS = {
     "bell": set(),
     "cannonball": set(),
     "broadleaf_tree": {"canopy", "branches"},
+    **{f"{kind}_tree": {"canopy", "branches"} for kind in TREE_KINDS},
     "palm_tree": {"fronds", "lean"},
     "dead_tree": {"branches"},
     "shrub": {"detail"},

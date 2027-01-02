@@ -28,6 +28,7 @@ from app.engines.asset_mesh import (
     rgb_to_hex,
 )
 from app.engines import bridges, creatures, walls
+from app.engines.tree_kinds import KINDS
 from app.schemas import EnvironmentBlueprint
 
 ASSET_ENGINE = "p2w-assets-v1"
@@ -44,6 +45,11 @@ ASSET_ARCHETYPES: dict[str, tuple[str, str, str]] = {
     # Vegetation
     "pine_tree": ("Layered pine", "vegetation", "Conifer"),
     "broadleaf_tree": ("Branching broadleaf", "vegetation", "Broadleaf"),
+    "oak_tree": ("Oak", "vegetation", "Broadleaf"),
+    "birch_tree": ("Birch", "vegetation", "Broadleaf"),
+    "willow_tree": ("Weeping willow", "vegetation", "Broadleaf"),
+    "poplar_tree": ("Poplar", "vegetation", "Broadleaf"),
+    "apple_tree": ("Apple tree", "vegetation", "Broadleaf"),
     "palm_tree": ("Fanned palm", "vegetation", "Palm"),
     "dead_tree": ("Bare snag", "vegetation", "Deadwood"),
     "shrub": ("Low shrub", "vegetation", "Shrub"),
@@ -299,6 +305,7 @@ def _vegetation_recipe(
         "palm": "palm_tree",
         "dead": "dead_tree",
         "shrub": "shrub",
+        **{name: f"{name}_tree" for name in KINDS},
     }.get(species, "broadleaf_tree")
     seed = rng.randrange(100000)
     variant = seed % 3
@@ -307,7 +314,7 @@ def _vegetation_recipe(
         green = style_color(green, art["palette"])
     if species == "pine":
         green = mix_color(green, "#7fa86a", 0.3)
-    elif species == "broadleaf":
+    elif species == "broadleaf" or species in KINDS:
         green = mix_color(green, "#6f9a5a", 0.22)
     elif species == "palm":
         green = mix_color(green, "#8fbf5a", 0.4)
@@ -317,7 +324,7 @@ def _vegetation_recipe(
         params["layers"] = 4 + variant
         params["segments"] = 7 + variant
         detail = f"{params['layers']} canopy layers · tapered trunk"
-    elif archetype == "broadleaf_tree":
+    elif archetype == "broadleaf_tree" or species in KINDS:
         params["canopy"] = 5 + variant
         params["branches"] = 3 + variant
         detail = f"{params['canopy']} canopy clusters · branching trunk"
