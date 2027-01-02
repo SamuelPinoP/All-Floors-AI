@@ -117,6 +117,19 @@ describe("woods on the hills around a world (#385)", () => {
     }
   });
 
+  it("are looked at only where they may be models, and none of those is missed", () => {
+    const forest = grown(some, () => 20), { trees } = inside(forest), hidden = forest as unknown as { looks: (tree: unknown) => { key: string }[]; fill: () => void; batches: Map<string, { wood: THREE.InstancedMesh }> };
+    forest.update(new THREE.Vector3(90, 21, 30), true);
+    while (forest.waiting) forest.update(new THREE.Vector3(90, 21, 30), true);
+    forest.finish();
+    const looks = hidden.looks.bind(forest), models = trees.reduce((sum, tree) => sum + looks(tree).filter(({ key }) => key !== "far").length, 0);
+    let asked = 0;
+    hidden.looks = (tree) => { asked++; return looks(tree); };
+    hidden.fill();
+    expect(asked).toBeLessThan(trees.length * 0.3);
+    expect([...hidden.batches.values()].reduce((sum, { wood }) => sum + (wood.visible ? wood.count : 0), 0)).toBe(models);
+  });
+
   it("are models only close by, and wait for their pictures", () => {
     const forest = grown(some, () => 20), { trees, looks, seenFrom, far } = inside(forest), one = trees.find(({ id }) => !id)!, keys = (metres: number) => {
       seenFrom.set(one.at.x + metres, one.at.y, one.at.z);
