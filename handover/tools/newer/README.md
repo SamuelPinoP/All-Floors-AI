@@ -5,7 +5,7 @@ They go into a folder of your own outside the repository, `$LAB`. Set `LAB` and 
 **Pictures without a graphics card.** Copy `../` and this folder into `$LAB/render`, run `npm i gl@10.0.0-rc.3 @napi-rs/canvas pngjs` there, and put the JSON files into `$LAB/render/previews` (`specs-stone.json` as `stone.json`, `specs-effects.json` as `touch.json`, `scene-spell.json` as `spell.json`).
 - `bundle.sh <repo> <out.cjs>` packs the real `SceneView.ts` for Node. Bundle again after every change.
 - `spells.sh <spec>_<seconds> ...` casts a spell of `previews/stone.json` in a world and draws that moment. `THIRD=1` shows the player from behind, `DIM=800x500` is the size, `D=6` how far the enemy stands. About three minutes each.
-- `practice.mjs` draws the practice ground of the Spells panel, in about ten seconds.
+- `practice.mjs` draws the practice ground of the Spells panel, in about ten seconds. Change the three paths in `practice.entry.ts` to your clone first.
 - `cams.sh <bundle> <name> scene:x_z_h_tx_tz_th:WxH:hour ...` puts free cameras into a world.
 - `soil.sh <name> <layer_metresShown_tileMetres,...>` draws a ground surface from above in low light.
 - `sheet.py <out> <columns> <files...>` puts pictures side by side.
