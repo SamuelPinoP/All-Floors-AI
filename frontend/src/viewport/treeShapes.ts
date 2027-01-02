@@ -373,6 +373,13 @@ function dress({ leaves, joints, hinges, masses, crown, R, tall, swayAt, random,
     way.normalize();
     face.addScaledVector(way, -face.dot(way));
     if (face.lengthSq() < 0.01) face.copy(group[0].face).addScaledVector(way, -group[0].face.dot(way));
+    // So few boughs are left far away that each has to turn its flat side outwards, or the crown is empty seen from the side.
+    if (detail === 2 && !slim) {
+      const out = normalAt(middle);
+      out.y *= 0.4;
+      out.addScaledVector(way, -out.dot(way));
+      if (out.lengthSq() > 0.04) face.normalize().multiplyScalar(0.25).add(out.normalize());
+    }
     face.normalize();
     const long = (slim ? SLIM[detail].long : 1) * (detail ? bough[detail] * (0.85 + random() * 0.3) * (0.7 + 0.3 * group.length / bunch) : group[0].size), base = middle.clone().addScaledVector(way, -long / 2);
     const warm = random(), light = look(middle) * lerp(0.88, 1.08, random());

@@ -55,6 +55,8 @@ const FRAGMENT = /* glsl */ `
 
 /** The sides that a far tree is photographed from: each picture faces the way its card does. */
 const WAYS = [0, 1, 2, 3].map((side) => side * Math.PI / 2);
+/** How much of its quarter a tree fills, so that smaller copies of the picture don't mix it with the next one. */
+const RIM = 0.96;
 
 /** Half as wide as some parts are around the middle, and how low and high they reach. */
 function boundsOf(parts: readonly THREE.Mesh[]) {
@@ -80,7 +82,7 @@ export function crossed({ wide, low, high }: { wide: number; low: number; high: 
     for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
       position.push(right[0] * (u * 2 - 1) * wide, low + (high - low) * v, right[1] * (u * 2 - 1) * wide);
       normal.push(out[0], 0, out[1]);
-      uv.push((side % 2 + u) / 2, (Math.floor(side / 2) + v) / 2);
+      uv.push((side % 2 + 0.5 + (u - 0.5) * RIM) / 2, (Math.floor(side / 2) + 0.5 + (v - 0.5) * RIM) / 2);
     }
     index.push(start, start + 1, start + 2, start, start + 2, start + 3);
   });
@@ -134,7 +136,7 @@ export function farCards(renderer: THREE.WebGLRenderer, name: string, parts: rea
   renderer.setRenderTarget(target);
   renderer.clear();
   WAYS.forEach((way, k) => {
-    const camera = new THREE.OrthographicCamera(-wide, wide, (high - low) / 2, -(high - low) / 2, 0.01, wide * 4 + 0.02), out = new THREE.Vector3(Math.sin(way), 0, Math.cos(way));
+    const camera = new THREE.OrthographicCamera(-wide / RIM, wide / RIM, (high - low) / 2 / RIM, -(high - low) / 2 / RIM, 0.01, wide * 4 + 0.02), out = new THREE.Vector3(Math.sin(way), 0, Math.cos(way));
     camera.position.copy(out).multiplyScalar(wide * 2).setY((high + low) / 2);
     camera.lookAt(0, (high + low) / 2, 0);
     target.viewport.set(k % 2 * cell, Math.floor(k / 2) * cell, cell, cell);
