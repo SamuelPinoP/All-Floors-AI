@@ -24,7 +24,7 @@ from app.services.spell_calls import change_call, nobody, read_call, same_kind
 from app.services.spell_looks import ASPECT, GLOWS, HAS, color_of, look_told, read_aspect, read_look
 from app.services.spell_moves import TOLD, read_form, read_moves, with_way
 from app.services.spell_thing_words import STAND_INS, change_thing, nothing_like, read_things
-from app.services.spell_things import MOST_THINGS, Thing, named_for, sends
+from app.services.spell_things import alive, MOST_THINGS, Thing, named_for, sends
 from app.services.spells import (
     ELEMENTS, FREE, MAX_SPELLS, MOST_AT_ONCE, MOST_PARTS, ONLY_YOU, SHIP_COLOR, SHIP_SPEED, TAKEN, USUAL, Effect,
     FieldShape, Spell, SpellPart, complete, complete_part, copied_name, usual_damage, with_spell,
@@ -194,6 +194,10 @@ def _key(text: str) -> str | None:
             # "Press a key" and "2 ice balls on 3 enemies" name no key.
             clear = rf"[\"'“‘`\[(]{key}|{key}[\s-]+(?:key|button)|(?:key|button|letter)\s+{key}"
             if key in "aI" and not re.search(clear, found[0]):
+                continue
+            # "A button that opens the lift" is a thing, and "the a button" a key.
+            if key == "a" and re.match(r"a\s+(?:key|button)", text[found.start("key"):]) and not re.search(
+                    r"\bthe\s+$", text[:found.start("key")], re.I):
                 continue
             counts = rf"\s*(?:[a-z-]+\s+){{0,3}}?(?:{_THINGS}|times|seconds?|damage|metres?|meters?|enem\w+)\b"
             if key.isdigit() and re.match(counts, text[found.end():], re.I):
@@ -847,11 +851,19 @@ def _at_somebody(text: str) -> bool:
                for found in re.finditer(_TOWARDS, text, re.I))
 
 
+# "Add a wolf that attacks the golem" puts a wolf into the world.
+_INTO_THE_WORLD = re.compile(rf"^{_ASKS}(?:add|put|place|build|set|(?P<made>create|make|generate|design|give))\b", re.I)
+
+
 def _create_thing(text: str, spells: list[dict[str, Any]], things: dict[str, Thing]) -> Asked | None:
     """A spell that sends a model. It doesn't have to be called a spell: a key or an enemy is enough."""
     plain = _QUOTED.sub(" ", text)
-    if not _CREATE.search(plain) and (_WHEN.search(plain) or not _key(plain) and not _at_somebody(plain)):
-        return None
+    if not _CREATE.search(plain):
+        if _WHEN.search(plain) or not _key(plain) and not _at_somebody(plain):
+            return None
+        put, lives = _INTO_THE_WORLD.match(plain), any(alive(thing.body.model_dump()) for thing in things.values())
+        if put and not _key(plain) and (lives or not put["made"]):
+            return None
     look, rest, looks = _look(text, "thing")
     said, bare = _details(rest), _QUOTED.sub(" ", rest)
     if wrong := _wrong_key(bare, said, spells):
@@ -1169,7 +1181,7 @@ def read(message: str, project: dict[str, Any]) -> Asked | None:
         said = read_things(text, project, element=_element(_QUOTED.sub(" ", text)) is not None)
         made = _create(said.text or text, spells, said.things)
         if made is None or made.answer.startswith(CANT):
-            at_one = made or _key(text) or _at_somebody(text)
+            at_one = made or _key(text) or _at_somebody(text) and not _INTO_THE_WORLD.match(text)
             if not said.things and at_one and not _WHEN.search(text) and (none := nothing_like(text, project)):
                 return Asked(answer=none)
         return replace(made, new=True, about=said.said) if made and made.spell else made

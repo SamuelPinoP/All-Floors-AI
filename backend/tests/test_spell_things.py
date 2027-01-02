@@ -157,10 +157,24 @@ def test_other_spells_stay_what_they_were(text: str) -> None:
     assert made(text)["element"] != "thing"
 
 
-@pytest.mark.parametrize("text", ["Add an anvil", "Put a red car next to the house", "Make the wolf bigger"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Add an anvil",
+        "Put a red car next to the house",
+        "Make the dragon bigger",
+        "Add a wolf that attacks the golem",
+        "Create a wolf that attacks the enemy",
+        "Create a horse that attacks the enemy",
+        "Add an anvil that falls on the enemy",
+        # "A button" is no key.
+        "make my dragon a button that opens the lift",
+        "Drop my dragon to the ground",
+        "Add a hammer on the crate",
+    ],
+)
 def test_the_world_is_still_built_by_the_same_words(text: str) -> None:
-    asked = spell_chat.read(text, world(DRAGON))
-    assert asked is None or asked.spell is None
+    assert spell_chat.read(text, world(DRAGON)) is None
 
 
 @pytest.mark.parametrize(
