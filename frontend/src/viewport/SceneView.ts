@@ -1401,8 +1401,9 @@ export class SceneView {
 
   /** Put the player down at a place, on the ground or on what is under a height. */
   private stand(x: number, z: number, y?: number): boolean {
-    const { height, object } = floorAt(this.around, x, z, y ?? -Infinity);
-    if (!canWalk({ x, z }, this.around, this.inTheWay, object ? height : undefined)) return false;
+    // Somebody who saved far out in the hills comes back there.
+    const { height, object } = floorAt(this.around, x, z, y ?? -Infinity), out = Math.max(Math.abs(x), Math.abs(z)) > this.bounds.size / 2 - 1;
+    if (!canWalk({ x, z }, this.around, this.inTheWay, object || out ? height : undefined)) return false;
     this.walk = { ...standing(x, z), ...(object ? { floor: height, on: object.id } : {}) };
     return true;
   }
@@ -2718,7 +2719,7 @@ export class SceneView {
     this.groundCover = null;
     const plants = groundKinds(preview).kinds.map(({ theme, preset }) => planting(theme, preset));
     if (!plants.some(Boolean)) return;
-    this.groundCover = this.track(new GroundCover(preview, plants, surface, outside, this.quality, this.foliageWind, this.rig.uniforms.lightDirection, this.trodden.uniforms));
+    this.groundCover = this.track(new GroundCover(preview, plants, surface, outside, (x, z) => this.outsideGround?.(x, z) ?? 0, this.quality, this.foliageWind, this.rig.uniforms.lightDirection, this.trodden.uniforms));
     this.groundCover.group.visible = !preview.terrain_material && !this.tinted;
     this.terrainGroup.add(this.groundCover.group);
   }

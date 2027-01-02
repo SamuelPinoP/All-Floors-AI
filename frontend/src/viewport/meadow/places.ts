@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { Preview } from "../../types";
 import { LITTER, TRUNK_REACH } from "../groundUse";
 import { GROUND_RULES } from "../terrainSurface";
+import type { LandAhead } from "./landAhead";
 
 /** What can grow or lie on the ground. The number picks its rule below. */
 export const PLANTS = { grass: 0, thatch: 1, clover: 2, stalk: 3, flower: 4, fern: 5, stone: 6, reed: 7, mushroom: 8, shell: 9, daisy: 10, dandelion: 11, poppy: 12, bellflower: 13, lavender: 14, leaf: 15, needles: 16, twig: 17, cone: 18, seedling: 19, crumb: 20, verge: 21, moss: 22 } as const;
@@ -39,6 +40,9 @@ const FRAGMENT = /* glsl */ `
   uniform sampler2D groundFallen;
   // Corner in metres, metres per point, and points per side of the height map.
   uniform vec3 coverMap;
+  // The land around somebody who walked past the end of that map (landAhead.ts): corner, metres per point, points per side.
+  uniform sampler2D coverAhead;
+  uniform vec4 coverAheadMap;
   uniform ivec2 placeFirst;
   uniform int placeSide, placePlant;
   uniform float coverGap, coverSalt, coverAmount;
@@ -66,7 +70,21 @@ const FRAGMENT = /* glsl */ `
   }
 
   // The height of the very triangles the terrain is drawn with, so nothing floats or sinks.
+  bool mapped(vec2 p) { vec2 g = (p - coverMap.x) / coverMap.y; return min(g.x, g.y) >= 0.0 && max(g.x, g.y) <= coverMap.z - 1.0; }
+  // Whether anything says how high the ground is here.
+  bool known(vec2 p) {
+    vec2 g = (p - coverAheadMap.xy) / coverAheadMap.z;
+    return mapped(p) || coverAheadMap.w > 0.0 && min(g.x, g.y) >= 0.0 && max(g.x, g.y) <= coverAheadMap.w - 1.0;
+  }
   float coverHeight(vec2 p, out vec3 up) {
+    if (coverAheadMap.w > 0.0 && !mapped(p)) {
+      vec2 h = clamp((p - coverAheadMap.xy) / coverAheadMap.z, vec2(0.0), vec2(coverAheadMap.w - 1.001));
+      ivec2 k = ivec2(h);
+      h -= vec2(k);
+      float e = texelFetch(coverAhead, k, 0).r, q = texelFetch(coverAhead, k + ivec2(1, 0), 0).r, r = texelFetch(coverAhead, k + ivec2(0, 1), 0).r, s = texelFetch(coverAhead, k + ivec2(1, 1), 0).r;
+      up = normalize(vec3(-mix(q - e, s - r, h.y), coverAheadMap.z, -mix(r - e, s - q, h.x)));
+      return mix(mix(e, q, h.x), mix(r, s, h.x), h.y);
+    }
     vec2 g = clamp((p - coverMap.x) / coverMap.y, vec2(0.0), vec2(coverMap.z - 1.001));
     ivec2 i = ivec2(g);
     vec2 f = g - vec2(i);
@@ -107,7 +125,7 @@ const FRAGMENT = /* glsl */ `
     float w[7], broad, local, beyond, woods;
     groundWeights(root, up, w, broad, local, beyond, woods);
     float taken = texture2D(groundWear, at / groundSize + 0.5).b * step(beyond, 0.0);
-    float room = (1.0 - smoothstep(0.08, 0.5, taken)) * smoothstep(0.1, 0.5, root.y - groundWaterAt(at));
+    float room = known(at) ? (1.0 - smoothstep(0.08, 0.5, taken)) * smoothstep(0.1, 0.5, root.y - groundWaterAt(at)) : 0.0;
     float share = 0.0;
     vec4 kind = vec4(0.0);
     vec3 likes = vec3(0.0), tint = vec3(0.0);
@@ -261,11 +279,11 @@ export class Places {
   private material: THREE.ShaderMaterial;
   private sheet: THREE.Mesh;
 
-  constructor(private ground: Record<string, THREE.IUniform>, tints: THREE.IUniform, private heights: THREE.IUniform, map: THREE.IUniform) {
+  constructor(private ground: Record<string, THREE.IUniform>, tints: THREE.IUniform, private heights: THREE.IUniform, map: THREE.IUniform, private ahead: LandAhead) {
     this.material = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false,
       uniforms: {
-        ...ground, coverHeights: heights, coverMap: map, placeFirst: { value: new THREE.Vector2() },
+        ...ground, coverHeights: heights, coverMap: map, coverAhead: { value: ahead.texture }, coverAheadMap: ahead.map, placeFirst: { value: new THREE.Vector2() },
         placeSide: { value: 1 }, placePlant: { value: 0 }, coverGap: { value: 1 }, coverSalt: { value: 0 }, coverAmount: { value: 1 },
         placePaths: { value: Array.from({ length: NEAR_PATHS }, () => new THREE.Vector4()) }, placeHalf: { value: new Float32Array(NEAR_PATHS) }, placePathCount: { value: 0 },
         groundTints: tints, placeLayer: { value: 0 }, placeKinds: { value: [] },
@@ -301,7 +319,7 @@ export class Places {
 
   /** Changes whenever what grows where may have changed: paint, roads, fresh snow, the water's level, and the ground itself. */
   stamp(): string {
-    return [...Object.values(this.ground), this.heights].map(({ value }) => value?.isTexture ? `${value.id}.${value.version}`
+    return [...Object.values(this.ground), this.heights, { value: this.ahead.texture }, this.ahead.map].map(({ value }) => value?.isTexture ? `${value.id}.${value.version}`
       : typeof value === "number" ? value.toFixed(2) : Array.isArray(value) || value === null ? "" : (value.toArray?.() ?? []).map((part: number) => part.toFixed(2)).join()).join("|");
   }
 

@@ -12,6 +12,7 @@ import { GROUND_RULES, KINDS, type TerrainSurface } from "./terrainSurface";
 import { treeKind } from "./forest";
 import { NAMED_TREES } from "./treeHabits";
 import type { TreeKind } from "./treeShapes";
+import { LandAhead } from "./meadow/landAhead";
 import type { Trodden } from "./meadow/trodden";
 import { CONE, FLOOR, LEAF, MOSS, NEEDLES, SEEDLING, TWIG } from "./meadow/forestFloor";
 import type { Wind } from "./wind";
@@ -65,6 +66,7 @@ export class GroundCover {
   private lay: () => void = () => {};
   private map: { value: THREE.Vector3 };
   private places: Places;
+  private ahead: LandAhead;
   private shared: Record<string, THREE.IUniform>;
   private eye = { value: new THREE.Vector3() };
   private feet = { value: new THREE.Vector3(0, -1e5, 0) };
@@ -78,7 +80,7 @@ export class GroundCover {
 
   constructor(
     preview: Preview, growing: Array<Planting | null>, surface: TerrainSurface,
-    outside: (x: number, z: number) => number, quality: Quality, wind: Wind, sun: THREE.IUniform<THREE.Vector3>, trodden: Trodden["uniforms"],
+    outside: (x: number, z: number) => number, drawn: (x: number, z: number) => number, quality: Quality, wind: Wind, sun: THREE.IUniform<THREE.Vector3>, trodden: Trodden["uniforms"],
   ) {
     this.group.name = "ground-cover";
     const { resolution: n, size_m: size, heights } = preview.terrain, cell = size / (n - 1);
@@ -110,9 +112,10 @@ export class GroundCover {
     this.heights = new THREE.DataTexture(land, wide, wide, THREE.RedFormat, THREE.FloatType);
     this.heights.needsUpdate = true;
     this.map = { value: new THREE.Vector3(corner, cell / times, wide) };
+    this.ahead = new LandAhead(drawn, -corner);
     this.places = new Places(
       Object.fromEntries(Object.entries(surface.uniforms).filter(([name]) => name === "groundFallen" || new RegExp(`\\b${name}\\b`).test(GROUND_RULES))),
-      surface.uniforms.groundTints, { value: this.heights }, this.map);
+      surface.uniforms.groundTints, { value: this.heights }, this.map, this.ahead);
     this.places.paths = preview.paths ?? [];
     this.shared = {
       coverEye: this.eye, coverFeet: this.feet, coverSun: sun, coverMown: this.mown,
@@ -226,6 +229,12 @@ export class GroundCover {
       if (height < low) low = height;
       if (height > high) high = height;
     }
+    // Past the end of that map the land is in the piece that goes along with whoever walks there.
+    if (Math.max(-x, x + wide, -z, z + wide) > -corner) {
+      if (Math.max(x, -x - wide, z, -z - wide) > -corner) [low, high] = [Infinity, -Infinity];
+      for (const height of this.ahead.over(x, z, wide)) { low = Math.min(low, height); high = Math.max(high, height); }
+      if (low > high) low = high = 0;
+    }
     return [low, high];
   }
 
@@ -240,7 +249,9 @@ export class GroundCover {
 
   /** `feet` is where the player stands, or null outside Play. `ground` is the height under the camera. */
   update(renderer: THREE.WebGLRenderer, camera: THREE.Camera, ground: number, feet: THREE.Vector3 | null) {
-    const { position } = camera, stamp = this.places.stamp();
+    const { position } = camera;
+    this.ahead.update(position, Math.max(0, ...this.fields.map(({ reach }) => reach)));
+    const stamp = this.places.stamp();
     this.eye.value.copy(position);
     if (feet) this.feet.value.copy(feet);
     else this.feet.value.set(0, -1e5, 0);
@@ -251,6 +262,7 @@ export class GroundCover {
     this.group.removeFromParent();
     this.heights.dispose();
     this.places.dispose();
+    this.ahead.dispose();
     for (const field of this.fields) field.dispose();
     this.fields = [];
   }
