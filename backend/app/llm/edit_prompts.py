@@ -203,6 +203,9 @@ def edit_response_schema() -> dict[str, Any]:
     for key in ("oneOf", "anyOf"):
         if key in choices:
             choices[key] = [item for item in choices[key] if item.get("$ref") != "#/$defs/SetParts"]
+    # Nor does it see what only a picked design fills in.
+    for part in ("parts", "glow"):
+        definitions.get("AddObject", {}).get("properties", {}).pop(part, None)
     return inline_schema(schema, definitions)
 
 

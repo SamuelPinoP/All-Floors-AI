@@ -45,7 +45,7 @@ export const spellOf = ({ id, spell }: DesignOffer): Spell | null => (spell ? { 
 
 /** How the designs of a message were made, as plainly as in the chat. */
 export function madeHow({ kind, by }: NonNullable<ChatTurn["designs"]>): string {
-  if (kind === "spell" && by === "ai") return "The local AI read your words, and rules put the designs together. Everything can be changed after you pick.";
+  if ((kind === "spell" || kind === "enemy") && by === "ai") return "The local AI read your words, and rules put the designs together. Everything can be changed after you pick.";
   return "Put together by rules, not drawn by the local AI. Everything can be changed after you pick.";
 }
 

@@ -43,7 +43,7 @@ describe("picking a design", () => {
   it("casts a spell on a page of its own for every design, and says who made them", () => {
     const html = panel({ rounds: [{ title: "First designs", designs: [design("a", { preview: { kind: "moving", play: () => never } }), design("b", { preview: { kind: "moving", play: () => never } })] }] });
     expect(html.match(/<canvas[^>]*design__moving/g)).toHaveLength(2);
-    expect(html).toContain('aria-label="Lean a, cast again and again"');
+    expect(html).toContain('aria-label="Lean a, again and again"');
     const spell = { name: "Hail", element: "ice", way: "fall", aim: "enemy", count: 9, damage: 5, reach: 45, cooldown: 5 } as const;
     expect(spellOf({ id: "x1", name: "Hail", differs: "", spell })).toMatchObject({ id: "design-x1", key: "q", count: 9 });
     expect(spellOf({ id: "x1", name: "Hail", differs: "" })).toBeNull();

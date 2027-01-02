@@ -5,6 +5,7 @@ import { feels } from "./skin";
 import { bendLeg } from "../character/gait";
 import type { Thud } from "../magic/earth";
 import type { Model } from "../models/library";
+import type { SceneObject } from "../../types";
 
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
 const mix = THREE.MathUtils.lerp, ease = (from: number, to: number, value: number) => THREE.MathUtils.smoothstep(value, from, to);
@@ -14,6 +15,18 @@ const bend = (x: number, y = 0, z = 0) => around(Y, y).multiply(around(X, x)).mu
 
 /** What one stone does after the golem fell apart. */
 interface Fallen { speed: THREE.Vector3; axis: THREE.Vector3; turns: number; rest: number; still: boolean }
+
+/** The colours it was modelled in: its stone, and what glows inside. */
+const STONE = new THREE.Color("#8d9196"), EMBERS = "#ff8a3c";
+
+/** How much lighter, darker or otherwise coloured than its model one golem is, and what it glows in, or null for its own embers. */
+export function stoneOf({ asset, color, accent }: Pick<SceneObject, "asset" | "color" | "accent">): { body: THREE.Color; glow: THREE.Color | null } {
+  const body = new THREE.Color(asset?.materials?.body || color || STONE), glow = asset?.materials?.glow || accent || EMBERS;
+  return {
+    body: new THREE.Color(...(["r", "g", "b"] as const).map((part) => THREE.MathUtils.clamp(body[part] / STONE[part], 0.05, 3)) as [number, number, number]),
+    glow: glow.toLowerCase() === EMBERS ? null : new THREE.Color(glow),
+  };
+}
 
 /** One golem on the screen. Nothing of it was animated by hand: every pose is worked out from what the fight says. */
 export class Golem {
@@ -51,6 +64,9 @@ export class Golem {
     }
     this.group.scale.setScalar(this.scale);
     this.look = feels(model.material);
+    const { body, glow } = stoneOf(foe.home);
+    this.look.material.color.multiply(body);
+    if (glow) this.look.glow.value.set(glow.r, glow.g, glow.b, 1);
     this.group.updateMatrixWorld(true);
     // The model was made at the size it stands in, so it is bound before it is made larger or smaller.
     this.skeleton = new THREE.Skeleton(joints.map(({ name }) => this.bones[name]), joints.map(({ at }) => new THREE.Matrix4().makeTranslation(-at.x, -at.y, -at.z)));
@@ -124,7 +140,7 @@ export class Golem {
     if (foe.awake && !this.awake && foe.health === foe.full) this.roar = 0;
     this.awake += ((foe.awake ? 1 : 0) - this.awake) * follow(3);
     this.roar += delta;
-    const time = this.time, moving = ease(0.05, 0.9, this.pace), cycle = mix(1.9, 1.28, ease(0.6, 2, this.pace));
+    const time = this.time, hangs = foe.lift > 0.1, moving = hangs ? 0 : ease(0.05, 0.9, this.pace), cycle = mix(1.9, 1.28, ease(0.6, 2, this.pace));
     this.phase = (this.phase + delta * moving / cycle) % 1;
     const round = this.phase * Math.PI * 2, breath = Math.sin(time * 1.35), idle = 1 - moving;
     // The blow: both arms go up and back, the body opens, and everything comes down at once.
@@ -139,7 +155,8 @@ export class Golem {
       const sign = side === "L" ? 1 : -1, p = (this.phase + (side === "L" ? 0 : 0.5)) % 1, down = p < carries;
       const share = down ? p / carries : (p - carries) / (1 - carries), z = down ? reach * (0.5 - share) : reach * (-0.5 + ease(0, 1, share)), lift = down ? 0 : Math.sin(share * Math.PI) * 0.24 * moving;
       const x = sign * (0.355 + idle * 0.05), wx = foe.x + (cos * x + sin * z) * scale, wz = foe.z + (-sin * x + cos * z) * scale;
-      const rise = THREE.MathUtils.clamp((ground(wx, wz) - foe.y) / scale, -0.35, 0.35);
+      // One that floats lets its feet hang.
+      const rise = hangs ? -0.06 : THREE.MathUtils.clamp((ground(wx, wz) - foe.y) / scale, -0.35, 0.35);
       if (down && !this.down[side] && moving > 0.4) this.thuds.push({ at: new THREE.Vector3(wx, foe.y + rise * scale, wz), hard: 0.2 });
       this.down[side] = down;
       return { side, x, y: rise + lift + 0.17, z: z + 0.04, tip: down ? 0 : Math.sin(share * Math.PI) * 0.35 * moving };

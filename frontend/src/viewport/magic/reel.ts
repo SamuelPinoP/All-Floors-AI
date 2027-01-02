@@ -1,16 +1,18 @@
 import type { Spell } from "../../engine/spells";
+import type { SceneObject } from "../../types";
 import { chooseQuality } from "../quality";
 import { allHere, Practice } from "./practice";
 
 type Booth = ReturnType<Practice["open"]>;
-/** Whether this moment says most about a spell, for whoever asked for pictures that don't move: half of it has landed, or its glass stands. */
-function tells({ round: { fight: { casts, fields } } }: Booth): boolean {
+/** Whether this moment says most about a spell, for whoever asked for pictures that don't move: half of it has landed, or its glass stands. An enemy is about to attack. */
+function tells({ round: { fight: { casts, fields, foes }, far } }: Booth): boolean {
+  if (!far) return foes[0].foe.doing === "strike" && foes[0].foe.since > 0.45;
   const [first] = casts;
   return first?.bolts.length ? first.bolts.filter(({ state }) => state === "landed").length * 2 >= first.bolts.length : (fields[0]?.age ?? 0) > 1.6;
 }
 interface Shown { page: HTMLCanvasElement; booth: Booth; last: number; here: boolean; told: boolean }
 
-/** Several spells side by side, each cast again and again. One renderer draws them in turn, because a browser only has room for a few. */
+/** Several spells or enemies side by side, each cast or fighting again and again. One renderer draws them in turn, because a browser only has room for a few. */
 export class Reel {
   private ground: Practice;
   private shown: Shown[] = [];
@@ -28,11 +30,10 @@ export class Reel {
     this.each = quality.level === "low" ? 1 : 2;
   }
 
-  /** Begins to show a spell on a page, until what comes back is called. */
-  show(spell: Spell, page: HTMLCanvasElement): () => void {
-    const whole = allHere(spell), one: Shown = { page, booth: this.ground.open(whole), last: 0, here: false, told: false };
+  /** Begins to show a spell or an enemy on a page, until what comes back is called. */
+  show(what: Spell | SceneObject, page: HTMLCanvasElement): () => void {
+    const whole = "position" in what ? what : allHere(what), one: Shown = { page, booth: this.ground.open(whole), last: 0, here: false, told: false };
     void one.booth.foes.ready.then(() => { one.here = true; });
-    one.booth.round.show(whole);
     this.shown.push(one);
     this.frame ||= requestAnimationFrame(this.run);
     return () => {

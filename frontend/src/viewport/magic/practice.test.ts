@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { PLAIN_LOOK, type Element, type Spell } from "../../engine/spells";
-import { allHere, farFor, Round, shownHere } from "./practice";
+import type { FoePart } from "../../engine/parts";
+import type { SceneObject } from "../../types";
+import { allHere, Duel, farFor, Round, shownHere } from "./practice";
 
 const spell = (element: Element, more: Partial<Spell> = {}): Spell => ({ id: "a", name: "x", key: "r", element, way: "throw", aim: "enemy", count: 5, damage: 200, reach: 4, cooldown: 60, ...more });
 /** Lets a round run, and counts what happens. */
@@ -12,6 +14,33 @@ function run(round: Round, seconds: number) {
   }
   return happened;
 }
+
+const enemy = (prop_kind: string, foe: FoePart, size: [number, number, number] = [2, 3, 2]) =>
+  ({ id: "a", name: "Foe", kind: "custom", prop_kind, position: [9, 0, 9], size, color: "#8d9196", accent: "#ff8a3c", parts: { foe } }) as unknown as SceneObject;
+
+describe("the practice ground of an enemy", () => {
+  it.each([
+    ["golem", enemy("golem", {}), "swings", 2],
+    ["golem that throws", enemy("golem", { attacks: [{ how: "throw" }] }), "crashes", 2],
+    ["blind one that casts", enemy("golem", { notice: 0, attacks: [{ how: "cast", element: "fire" }] }), "lands", 1],
+    ["tall one", enemy("golem", {}, [5, 8, 5]), "swings", 1],
+    ["wraith", enemy("wraith", { keeps: 10, moves: "float", attacks: [{ how: "cast", element: "fire" }] }), "lands", 2],
+  ])("lets a %s fight again and again, with nobody hurt and nobody gone", (_, thing, what, least) => {
+    const round = new Duel(thing), happened: Record<string, number> = {}, [{ foe }] = round.fight.foes, sides = new Set<number>();
+    let out = 0;
+    for (let t = 0; t < 24; t += 1 / 60) {
+      round.step(1 / 60);
+      for (const each of round.fight.happened) happened[each.what] = (happened[each.what] ?? 0) + 1;
+      out = Math.max(out, Math.hypot(foe.x, foe.z));
+      sides.add(Math.sign(Math.sin(foe.turn)));
+    }
+    expect(happened[what] ?? 0).toBeGreaterThanOrEqual(least);
+    expect(foe.beaten).toBe(false);
+    // It stays where the camera looks, and turns around to the other side now and then.
+    expect(out).toBeLessThan(round.wide + round.tall);
+    expect(sides.size).toBeGreaterThan(1);
+  });
+});
 
 describe("the practice ground of a spell", () => {
   it.each([["ice", {}], ["fire", { way: "fall" }], ["lightning", { way: "fall", count: 3 }], ["ghost", { count: 1, tall: 6 }], ["fire", { aim: "look" }]] as const)(

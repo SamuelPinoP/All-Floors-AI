@@ -101,6 +101,60 @@ export class Round {
   }
 }
 
+/** An enemy that goes for somebody nobody can see, again and again: now here, now there. */
+export class Duel {
+  readonly game: GameWorld;
+  readonly fight: Fight;
+  /** It stays around the middle of the ground. */
+  readonly far = 0;
+  /** How far from the middle it gets to either side, and how tall it is. */
+  readonly wide: number;
+  readonly tall: number;
+  /** How far over the ground it flies. */
+  readonly high: number;
+  private player: PlayerState;
+  /** How far beside the middle whoever it goes for stands. */
+  private away: number;
+  private look: Look = { from: [0, 1.6, 0], way: [0, 0, -1] };
+  private blind: boolean;
+  private time = 0;
+  private done = 0;
+  private since = 0;
+
+  constructor(thing: SceneObject) {
+    const quiet = () => {}, foe = thing.parts?.foe ?? {}, [, tall] = thing.size, afar = (foe.attacks ?? []).some(({ how }) => how === "throw" || how === "cast");
+    this.tall = tall;
+    this.blind = foe.notice === 0;
+    // There is less room here than in a world, so it keeps a shorter distance.
+    const keeps = foe.keeps ? Math.min(foe.keeps, 3.3) : undefined;
+    this.wide = keeps ?? Math.max(afar ? 2.8 : 2, tall * 0.7);
+    this.high = foe.moves === "fly" ? 2 : 0;
+    const here: SceneObject = { ...thing, id: "practice-foe", position: [keeps ? 0.5 : -this.wide, 0, keeps ? -keeps : -0.4], rotation_y: keeps ? 0 : Math.PI / 2, parts: { foe: { ...foe, keeps, strength: 1, notice: this.blind ? 0 : 60, hears: this.blind ? 60 : foe.hears } } };
+    this.game = new GameWorld([here], { say: quiet, items: quiet, win: quiet, sendPlayer: quiet, trouble: quiet });
+    this.fight = new Fight(this.game, [], { height: () => 0, open: () => true, way: () => null }, quiet);
+    // One that strikes from near walks to either side for it, and stops short of whoever it can't be seen to hit.
+    this.away = this.wide + (afar ? 0 : this.fight.foes[0].foe.close - 0.3);
+    this.player = { x: keeps ? 0 : this.away, y: 0, z: 0, on: null };
+  }
+
+  step(delta: number) {
+    const { fight, game, player } = this, [{ foe }] = fight.foes;
+    this.time += delta;
+    this.since += delta;
+    // After two attacks, whoever it is after stands on the other side.
+    if (!foe.keeps && foe.doing !== "strike" && (foe.attacked - this.done >= 2 && !fight.casts.length && !fight.stones.length || this.since > 11)) {
+      player.x = -player.x;
+      this.done = foe.attacked;
+      this.since = 0;
+    }
+    // A blind one only hears steps.
+    if (this.blind) player.z = Math.sin(this.time * 1.6) * 0.7;
+    fight.player.health = 100;
+    game.update(delta, player);
+    fight.update(delta, player, this.look);
+  }
+}
+
 /** Old flagstones that lie in the grass of a yard, and fade into the evening further out. */
 function yard(): THREE.Mesh {
   const material = new THREE.MeshStandardMaterial({ color: 0x8d857c, roughness: 0.92 });
@@ -152,16 +206,25 @@ function sky(): THREE.Mesh {
 
 const LEFT_BACK = new THREE.Vector3(), AIR = new THREE.Vector2(0.4, 0.2);
 
-/** One spell on the ground, with a golem and effects of its own, and where it is seen from. */
+/** One spell on the ground with a golem, or one enemy, with effects of their own, and where they are seen from. */
 class Booth {
-  readonly round: Round;
+  readonly round: Round | Duel;
   readonly foes: Foes;
   readonly magic: Magic;
   readonly stands = new THREE.Vector3();
   readonly aims = new THREE.Vector3();
 
-  constructor(spell: Spell, quality: Quality, camera: THREE.PerspectiveCamera, trouble: (text: string) => void) {
-    const ground = () => 0, round = this.round = new Round(spell), { far } = round, parts = partsOf(spell), high = Math.max(TALL, ...parts.map(({ element, tall = 6, field }) => (element === "ghost" ? tall : field?.high ?? 0)));
+  constructor(what: Spell | SceneObject, quality: Quality, camera: THREE.PerspectiveCamera, trouble: (text: string) => void) {
+    const ground = () => 0;
+    if ("position" in what) {
+      const { wide, tall, high, fight } = this.round = new Duel(what), away = Math.max((tall + high) * 0.78, (wide + tall * 0.3) / 1.3) / Math.tan(THREE.MathUtils.degToRad(21));
+      this.foes = new Foes(fight, quality.level === "low", ground, trouble);
+      this.magic = new Magic(quality, camera, this.foes, ground);
+      this.stands.set(away * 0.24, 0.5 + tall * 0.62, away);
+      this.aims.set(0, (tall + high) * 0.5, 0);
+      return;
+    }
+    const spell = what, round = this.round = new Round(spell), { far } = round, parts = partsOf(spell), high = Math.max(TALL, ...parts.map(({ element, tall = 6, field }) => (element === "ghost" ? tall : field?.high ?? 0)));
     this.foes = new Foes(round.fight, quality.level === "low", ground, trouble);
     this.magic = new Magic(quality, camera, this.foes, ground);
     // From behind the one who casts, a little to the right, so that a trail is seen from its side. All of a field is seen from further up.
@@ -192,7 +255,7 @@ export class Practice {
   private camera = new THREE.PerspectiveCamera(42, 1.6, 0.1, 400);
   private finish: Finish | null;
   private sun = new THREE.DirectionalLight(new THREE.Color(...EVENING.light), EVENING.lightIntensity);
-  private booth: Booth | null = null;
+  private booth: (Booth & { round: Round }) | null = null;
   /** The one that stands on the ground right now. */
   private on: Booth | null = null;
   private frame = 0;
@@ -235,15 +298,15 @@ export class Practice {
     const spell = shownHere(whole);
     if (!this.booth?.round.fits(spell)) {
       if (this.booth) this.close(this.booth);
-      this.booth = this.open(spell);
+      this.booth = this.open(spell) as Booth & { round: Round };
     }
     this.booth.round.show(spell);
   }
 
   again() { this.booth?.round.again(); }
 
-  /** A place for one more spell. Whoever opens it closes it. */
-  open(spell: Spell): Booth { return new Booth(spell, this.quality, this.camera, this.trouble); }
+  /** A place for one more spell, or for an enemy. Whoever opens it closes it. */
+  open(what: Spell | SceneObject): Booth { return new Booth(what, this.quality, this.camera, this.trouble); }
 
   close(booth: Booth) {
     if (this.on === booth) this.put(null);
@@ -284,7 +347,7 @@ export class Practice {
   };
 
   /** One picture, `delta` seconds after the last one. */
-  draw(delta: number, booth = this.booth) {
+  draw(delta: number, booth: Booth | null = this.booth) {
     const { camera, scene } = this;
     if (!booth) return;
     this.put(booth);

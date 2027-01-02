@@ -40,6 +40,7 @@ from app.services import (
     bridge_chat,
     created,
     designs,
+    enemy_designs,
     floors_chat,
     further_chat,
     grass_chat,
@@ -117,6 +118,8 @@ from app.world_file import OPENED
 log = logging.getLogger("prompt2world.generation")
 # What the chat makes designs of from its words, by rules.
 BUILT = {"house": houses, "block": block_chat, "wall": wall_chat, "bridge": bridge_chat}
+# What has a place in the world, so the next design can take it.
+PLACED = {**BUILT, "enemy": enemy_designs}
 
 EventEmitter = Callable[[dict[str, Any]], Awaitable[None]]
 
@@ -1058,9 +1061,25 @@ class GenerationService:
                     {"project": project, "changes": []}, engine, project, spell_designs.offer(recipe, made))
                 return await self._record_chat(project_id, message, result | {"designs": kept})
 
+            async def enemies_offered(recipe: enemy_designs.Recipe, engine: EngineInfo, by: str) -> dict[str, Any]:
+                """Several designs of an enemy to pick from. Nothing is in the world yet."""
+                made = await asyncio.to_thread(enemy_designs.fresh, recipe, random.Random(uuid.uuid4().hex))
+                kept = {"kind": "enemy", "rounds": [{"title": "First designs", "designs": made}],
+                        "question": enemy_designs.STYLE, "picked": [], "by": by, "recipe": asdict(recipe)}
+                result = self._chat_edit_result(
+                    {"project": project, "changes": []}, engine, project, enemy_designs.offer(recipe, made))
+                return await self._record_chat(project_id, message, result | {"designs": kept})
+
             # "Make it green" right after designs were shown is about those.
             if again := await self._designs_changed(project, message):
                 return again
+
+            # An enemy comes in several designs. What the rules don't understand of it goes to the AI, if there is one.
+            foe = None if at_once else await asyncio.to_thread(enemy_designs.read, message)
+            if foe is not None and not (foe.left_out and self.settings.model_configured):
+                return await enemies_offered(foe, self._chat_fallback_engine(
+                    [], duration_ms=int((time.perf_counter() - started) * 1000),
+                    reason="A sentence about an enemy, which needs no local AI."), "rules")
 
             # So are sentences about spells: twenty shards on Q are twenty shards on Q.
             spell = await asyncio.to_thread(spell_chat.read, message, project)
@@ -1272,6 +1291,9 @@ class GenerationService:
                             if isinstance(alone, SetSpell) and alone.spell.id is None and not at_once:
                                 engine = self._chat_model_engine(model_status, model_results, notes)
                                 return await spells_offered(spell_chat.Asked(spell=alone.spell, new=True), engine, "ai")
+                            if foe is not None and (recipe := enemy_designs.recipe_of(foe, proposal.commands)):
+                                engine = self._chat_model_engine(model_status, model_results, notes)
+                                return await enemies_offered(recipe, engine, "ai")
                             batch, reply, placed = await asyncio.to_thread(
                                 people_chat.expand, proposal.commands, project, selected_object_id, looking_at
                             )
@@ -1438,7 +1460,7 @@ class GenerationService:
         """A design on its place, or in the place of the house or wall that a message built, as one step to undo."""
         standing = next((obj for obj in project["preview"]["objects"] if obj["id"] == kept.get("placed")), None)
         try:
-            made = BUILT[kept["kind"]].command_of(design, standing)
+            made = PLACED[kept["kind"]].command_of(design, standing)
             if kept["kind"] == "bridge" and not standing and (at or not kept.get("where")):
                 recipe = bridge_chat.Recipe(**kept["recipe"])
                 near = at or looking_at or (0.0, 0.0)
@@ -1483,7 +1505,7 @@ class GenerationService:
         if not turn or not turn.get("designs"):
             raise designs.NoDesign("These designs aren't in this world.")
         try:
-            made_from = {**BUILT, "spell": spell_designs}.get(turn["designs"]["kind"], designs).Recipe
+            made_from = {**PLACED, "spell": spell_designs}.get(turn["designs"]["kind"], designs).Recipe
             return project, turn, turn["designs"], made_from(**turn["designs"]["recipe"])
         except (TypeError, KeyError) as exc:
             raise designs.NoDesign("These designs can't be read.") from exc
@@ -1517,9 +1539,10 @@ class GenerationService:
             liked = self._one_of(kept, like) if like else None
             more = spell_designs.another(recipe, kept, liked, answer, random.Random(uuid.uuid4().hex))
             return kept | {"rounds": [*kept["rounds"], more], "recipe": asdict(recipe)}
-        if maker := BUILT.get(kept["kind"]):
+        if maker := PLACED.get(kept["kind"]):
             blueprint = EnvironmentBlueprint.model_validate(project["blueprint"])
-            more = maker.another(recipe, kept, blueprint, self._one_of(kept, like) if like else None)
+            more = maker.another(recipe, kept, blueprint, self._one_of(kept, like) if like else None,
+                                 **({"answer": answer} if maker is enemy_designs else {}))
             return kept | {"rounds": [*kept["rounds"], more], "recipe": asdict(recipe)}
         if len(kept["rounds"]) >= designs.MAX_ROUNDS:
             raise designs.NoDesign("That's a lot of designs. Pick one, or describe somebody new.")
@@ -1571,7 +1594,7 @@ class GenerationService:
             applied = await self._apply_edits_unlocked(project_id, batch, turn["message"])
             result = self._chat_edit_result(applied, EngineInfo.model_validate(turn["engine"]), project, reply)
             return result, {"designs": kept | {"picked": [*kept["picked"], design_id]}}
-        if kept["kind"] in BUILT:
+        if kept["kind"] in PLACED:
             return await self._swap(project, turn, kept, design, looking_at, at, turn_to)
         try:
             command = await asyncio.to_thread(people_chat.designed, recipe, design, project, looking_at)
@@ -1589,11 +1612,15 @@ class GenerationService:
         something else, or when one of them was picked already: then that one changes."""
         last = (project.get("chat_messages") or [None])[-1]
         kept = (last or {}).get("designs")
-        if not kept or kept["kind"] != "spell" or kept["picked"]:
+        if not kept or kept["kind"] not in ("spell", "enemy") or kept["picked"]:
             return None
-        recipe = spell_designs.Recipe(**kept["recipe"])
-        more = await asyncio.to_thread(
-            spell_designs.changed, recipe, kept, message, spell_chat.read_change)
+        if kept["kind"] == "enemy":
+            recipe: Any = enemy_designs.Recipe(**kept["recipe"])
+            more = await asyncio.to_thread(enemy_designs.changed, recipe, kept, message)
+        else:
+            recipe = spell_designs.Recipe(**kept["recipe"])
+            more = await asyncio.to_thread(
+                spell_designs.changed, recipe, kept, message, spell_chat.read_change)
         if more is None:
             return None
         engine = self._chat_fallback_engine([], duration_ms=0, reason="A change to designs, which needs no local AI.")
@@ -1608,7 +1635,8 @@ class GenerationService:
         """Answers "the second one" or "more realistic" right after designs were shown. None for any other message."""
         last = (project.get("chat_messages") or [None])[-1]
         kept = (last or {}).get("designs")
-        words = {"wishes": spell_designs.WISHES} if kept and kept["kind"] == "spell" else {}
+        own = {"spell": spell_designs, "enemy": enemy_designs}.get((kept or {}).get("kind", ""))
+        words = {"wishes": own.WISHES} if own else {}
         wish = designs.read(message, kept, **words) if kept else None
         if wish is None:
             return None

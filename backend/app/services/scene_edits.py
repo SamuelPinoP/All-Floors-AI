@@ -150,6 +150,10 @@ class AddObject(EditModel):
     # What it does in Play. A door, coin, button, flag or sign has a behaviour of its own.
     behaviour: Behaviour | None = None
     text: str | None = Field(default=None, min_length=1, max_length=240)
+    # All of its parts, and what glows in it, for an enemy that was picked from several designs. The model doesn't
+    # see these two.
+    parts: Parts | None = None
+    glow: str | None = Field(default=None, pattern=HEX_COLOR)
     person: people.Person | None = None
     # What somebody is known by, like Guard.
     role: str | None = Field(default=None, max_length=40)
@@ -947,6 +951,9 @@ def new_object(
     decorate_assets(blueprint, [obj])
     own = {"wall": walls, "bridge": bridges}.get(kind) if command.color == PLAIN_COLOR else None
     _set_object_color(obj, own.KINDS[obj["asset"]["params"]["material"]][1] if own else command.color)
+    if command.glow:
+        obj["accent"] = command.glow
+        obj["asset"]["materials"] |= {"trim": command.glow, "glow": command.glow}
     return obj
 
 
@@ -1593,7 +1600,9 @@ def apply_object_commands(
             if len(objects) >= most:
                 raise SceneEditError(f"A scene can contain at most {most} objects.")
             obj = new_object(blueprint, command, objects)
-            if does := command.behaviour or USUAL.get(command.kind):
+            if command.parts:
+                _put_parts(obj, _fitting_parts(obj, objects, command.parts))
+            elif does := command.behaviour or USUAL.get(command.kind):
                 _put_parts(obj, _fitting_parts(obj, objects, _behave(does, obj, objects, text=command.text)))
             objects.append(obj)
             replay.append({"type": "add_object", "object": copy.deepcopy(obj)})
