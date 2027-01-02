@@ -169,8 +169,8 @@ export function layOut(spell: Pick<Spell, "element" | "way" | "count" | "moves">
       state: "waits", at: [0, -1000, 0], way: [0, 1, 0], from: null,
     };
     if (spell.element === "stone" && !falls) {
-      // Heavy, so they stand lower and further apart than what is light, and go in a low arc.
-      bolt.slot = [slot[0] * 1.32, 1.05 + (slot[1] - 1.05) * 0.74 + roll(13) * 0.3, slot[2] + 0.25];
+      // Large, so they hang further apart than what is light and leave the view ahead free, and they go in a low arc.
+      bolt.slot = [slot[0] * 1.55 + Math.sign(slot[0] || roll(14) - 0.5) * (count === 1 ? 1.1 : 0.35), 1.0 + (slot[1] - 1.05) * 0.72 + roll(13) * 0.3, slot[2] + 0.25];
       bolt.bend[1] += 0.07;
     }
     return moves ? arrange(bolt, moves, { share, rank: rank[index] / all, count, falls, ready, roll }) : bolt;
