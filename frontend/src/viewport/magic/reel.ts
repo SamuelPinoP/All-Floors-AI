@@ -23,17 +23,18 @@ export class Reel {
   /** How many of them are drawn in one picture of the screen. */
   private each: number;
 
-  constructor(private still: boolean, trouble: (text: string) => void) {
+  /** `file` gives the model of something that a spell sends. */
+  constructor(private still: boolean, trouble: (text: string) => void, file: ((thing: SceneObject) => Promise<Blob>) | null = null) {
     const quality = chooseQuality();
     // They are small, so even a slow card can draw them with all their dots.
-    this.ground = new Practice({ ...quality, pixelRatio: Math.max(1, quality.pixelRatio) }, trouble, false);
+    this.ground = new Practice({ ...quality, pixelRatio: Math.max(1, quality.pixelRatio) }, trouble, file, false);
     this.each = quality.level === "low" ? 1 : 2;
   }
 
   /** Begins to show a spell or an enemy on a page, until what comes back is called. */
   show(what: Spell | SceneObject, page: HTMLCanvasElement): () => void {
     const whole = "position" in what ? what : allHere(what), one: Shown = { page, booth: this.ground.open(whole), last: 0, here: false, told: false };
-    void one.booth.foes.ready.then(() => { one.here = true; });
+    void one.booth.ready.then(() => { one.here = true; });
     this.shown.push(one);
     this.frame ||= requestAnimationFrame(this.run);
     return () => {

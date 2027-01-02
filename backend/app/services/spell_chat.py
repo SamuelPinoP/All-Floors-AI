@@ -988,6 +988,10 @@ _OF_A_THING = (r"(?:change|make|set|let|have|turn|give|paint|colou?r|drop|throw|
                r"|enlarge|put|move|bind|switch)")
 # "Turn it into a car", "drop a car instead".
 _INSTEAD = re.compile(r"^\s*(?:(?:in)?to(?:\s+be)?|be|become|use|an?)\s+", re.I)
+# "Use a barrel instead", "drop a car instead of the anvil".
+_RATHER = re.compile(rf"^{_ASKS}(?:(?P<same>use|make\s+it|take|have|try)|(?P<way>throw|drop|send|raise|drive|roll))\s+"
+                     r"(?P<new>(?:an?|my|the|\d+|two|three|four|five)\s+.+?)\s+instead(?:\s+of\s+(?P<old>.+?))?[\s.!]*$",
+                     re.I)
 
 
 def _thing_changed(text: str, spells: list[dict[str, Any]], project: dict[str, Any]) -> Asked | None:
@@ -996,11 +1000,21 @@ def _thing_changed(text: str, spells: list[dict[str, Any]], project: dict[str, A
     if _CREATE.search(text):
         return None
     recent = _recent(spells, project)
+    rather = _RATHER.match(text)
     for spell in [*recent, *(spell for spell in reversed(spells) if spell not in recent)]:
         for at, part in enumerate([spell, *(spell.get("more") or [])]):
             if part["element"] != "thing":
                 continue
             label = part["thing"]["label"].casefold()
+            if rather:
+                if (re.search(rf"\b{re.escape(label.split()[-1])}", rather["old"], re.I) if rather["old"] else
+                        spell in recent) and (asked := _another_way(
+                            f"{rather['way']}s {rather['new']}" if rather["way"] else f" into {rather['new']}",
+                            spell, at, spells, project)):
+                    return asked
+                if (rather["old"] or spell in recent) and (none := nothing_like(f"throws {rather['new']}", project)):
+                    return Asked(answer=none)
+                continue
             names = [re.escape(name) for name in dict.fromkeys((spell["name"].casefold(), label, label.split()[-1]))]
             pronoun = "|it|them" if spell in recent else ""
             found = re.match(rf"^{_ASKS}{_OF_A_THING}\s+(?P<what>(?:(?:the|my|that|this|our|all|falling|flying|rising"
@@ -1037,6 +1051,12 @@ def _another_way(
         new = next(iter(said.things.values()))
         given = {name: old[name] for name in ("goes", "shown") if name not in said.said or swap and name == "goes"}
         thing, rest, changed = new.model_copy(update=given).saved(), "", None
+        several = re.search(rf"\b(\d+) {STAND_INS[0]}\b", said.text)
+        if several and int(several[1]) > 1 and not at:
+            spell = {**spell, "count": int(several[1])}
+    elif re.match(r"\s*into\b", how) and (none := nothing_like(f"throws {how[swap.end():]}", project)) and (
+            change_thing(how, old)[0] is None):
+        return Asked(answer=none)
     else:
         thing, rest = change_thing(how, old)
     if re.search(r"\w", rest) and at == 0:

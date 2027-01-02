@@ -6,11 +6,14 @@ import type { EditScene } from "../../lib/edits";
 import { castsFor, copiedName, inWords, KEY_ROWS, takenBy } from "../../lib/spellKeys";
 import { MOST_PARTS, withoutPart, withPart } from "../../lib/spellParts";
 import { useDraft } from "../../lib/useDraft";
-import type { Preview } from "../../types";
+import { MOST_THINGS } from "../../lib/things";
+import type { Portrait } from "../../lib/usePortraits";
+import type { Preview, SceneObject } from "../../types";
 import { Button, IconButton } from "../../ui/Button";
 import { FieldGroup, Select, Slider, TextField } from "../../ui/Field";
 import { Copy, Play, Trash } from "../Icons";
 import { SpellPicture } from "../SpellPicture";
+import { ThingEditor } from "../ThingEditor";
 import { FieldEditor, type DrawViews } from "./FieldEditor";
 import { SpellEffects } from "./SpellEffects";
 import { PracticeGround, type Shows } from "../PracticeGround";
@@ -33,7 +36,7 @@ const USUAL = ["Ice shards", "Fireballs", "Lightning", "Rocks", "Dark glass", "G
 const newId = () => `spell_${Math.random().toString(36).slice(2, 12)}`;
 
 /** What the player can cast. Every spell is a card; the chosen one opens under the list. */
-export function SpellsPanel({ first = null, preview, busy, volume, edit, onPlay, onField, drawViews }: { /** The one that is open from the start. */ first?: string | null; preview: Preview; busy: boolean; volume: number; edit: EditScene; onPlay: () => void; onField: (shape: FieldShape | null, pulled?: FieldPulled) => void; drawViews: DrawViews }) {
+export function SpellsPanel({ first = null, preview, busy, volume, edit, onPlay, onField, drawViews, draw, file }: { /** The one that is open from the start. */ first?: string | null; preview: Preview; busy: boolean; volume: number; edit: EditScene; onPlay: () => void; onField: (shape: FieldShape | null, pulled?: FieldPulled) => void; drawViews: DrawViews; /** Draws a model the way the world would show it, and gives its file. */ draw: (thing: SceneObject) => Portrait; file: (thing: SceneObject) => Promise<Blob> }) {
   const [kept, setKept] = useState<KeptSpell[]>([]), [said, setSaid] = useState("");
   useEffect(() => {
     let here = true;
@@ -104,7 +107,7 @@ export function SpellsPanel({ first = null, preview, busy, volume, edit, onPlay,
     </ul>}
 
     {spell && <>
-      {parts.some(({ field }) => !field) && <PracticeGround key={spell.id} shows={shows} label={`${spell.name}, cast at a stone golem again and again`} preview={preview} volume={volume} />}
+      {parts.some(({ field }) => !field) && <PracticeGround key={spell.id} shows={shows} label={`${spell.name}, cast at a stone golem again and again`} preview={preview} volume={volume} file={file} />}
       <FieldGroup title="Key">
         <div className="spells__keys" role="group" aria-label="Key">
           {KEY_ROWS.map((row) => <div key={row} className="spells__row">
@@ -137,17 +140,18 @@ export function SpellsPanel({ first = null, preview, busy, volume, edit, onPlay,
           {ELEMENTS.map((element) => <IconButton key={element} label={`Also ${NAMES[element].toLowerCase()}`} disabled={busy} onClick={() => void addPart(element)}><SpellPicture element={element} className="spells__small" /></IconButton>)}
         </div>}
         <Select label="Kind" value={part.element} options={ELEMENTS.map((value) => ({ value, label: `${NAMES[value]}: ${WHAT[value].toLowerCase()}` }))} onChange={(element) => turnInto(element)} />
-        {!part.field && part.element !== "ghost" && <Select label="Comes" value={part.way} options={[{ value: "throw", label: "From your hands" }, { value: "fall", label: "From the sky" }]} onChange={(way) => choosePart({ way })} />}
-        {!part.field && part.element !== "ghost" && <Select label="Moves" value={movesOf(part) ?? "fan"} options={waysFor(part.way)} onChange={(moves) => choosePart({ moves })} />}
+        {!part.field && !part.thing && part.element !== "ghost" && <Select label="Comes" value={part.way} options={[{ value: "throw", label: "From your hands" }, { value: "fall", label: "From the sky" }]} onChange={(way) => choosePart({ way })} />}
+        {!part.field && !part.thing && part.element !== "ghost" && <Select label="Moves" value={movesOf(part) ?? "fan"} options={waysFor(part.way)} onChange={(moves) => choosePart({ moves })} />}
         {several && <Slider label="Begins after" unit="s" min={0} max={10} step={0.1} value={part.after ?? 0} onChange={(after) => changePart({ after })} onCommit={commit} />}
       </FieldGroup>
+      {part.thing && <ThingEditor key={`${spell.id}-${here}`} thing={part.thing} busy={busy} objects={preview.objects} draw={draw} onChange={(thing) => changePart({ thing })} onCommit={commit} onChoose={(thing) => choosePart({ thing, way: thing.goes === "fall" ? "fall" : "throw" })} />}
       {part.field ? <FieldEditor key={here} shape={part.field} onChange={(field) => changePart({ field })} onCommit={commit} onField={onField} drawViews={drawViews} onBlinds={part.does?.length ? undefined : (blinds) => part.field && choosePart({ field: { ...part.field, blinds } })} onForm={(form) => part.field && choosePart({ field: { ...part.field, form } })} />
       : <FieldGroup title="Power" hint={part.does?.length ? undefined : power(part, foe?.parts?.foe?.health ?? null)}>
         {part.element === "ghost" ? <>
           <Slider label="Height" unit="m" min={1} max={30} step={0.1} value={part.tall ?? 6} onChange={(tall) => changePart({ tall })} onCommit={commit} />
           <Slider label="Speed" unit="m/s" min={3} max={60} step={0.5} value={part.speed ?? TIMING.ghost.speed} onChange={(speed) => changePart({ speed })} onCommit={commit} />
         </>
-          : <Slider label="How many" min={1} max={60} step={1} value={part.count} onChange={(count) => changePart({ count })} onCommit={commit} />}
+          : <Slider label="How many" min={1} max={part.thing ? MOST_THINGS : 60} step={1} value={part.count} onChange={(count) => changePart({ count })} onCommit={commit} />}
         {!part.does?.length && <Slider label={part.element === "ghost" ? "Health it takes" : "Health each one takes"} min={0.5} max={300} step={0.5} value={Math.min(300, part.damage)} onChange={(damage) => changePart({ damage })} onCommit={commit} />}
       </FieldGroup>}
       <SpellEffects part={part} busy={busy} onChange={changePart} onCommit={commit} onChoose={choosePart} />

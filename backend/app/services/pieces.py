@@ -38,7 +38,8 @@ _READY: dict[str, tuple[str, str, tuple[float, float, float], str, str, str, str
 IRON = "Made of iron"
 # How each kind behaves when nobody says otherwise.
 USUAL = {"door": "door", "coin": "pick_up", "button": "button", "flag": "finish", "signpost": "speaks",
-         "ball": "loose", "barrel": "loose", "anvil": "loose", "cannonball": "loose", "golem": "enemy", "wraith": "enemy", "creature": "enemy"}
+         "ball": "loose", "barrel": "loose", "anvil": "loose", "cannonball": "loose", "golem": "enemy",
+         "wraith": "enemy", "creature": "enemy"}
 SIZES = {kind: size for kind, _, size, *_ in _READY.values()}
 
 

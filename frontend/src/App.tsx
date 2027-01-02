@@ -1168,7 +1168,7 @@ export default function App() {
               asked={asked} onAnswered={() => setAsked(null)} />
             : panels.tool === "water" ? <WaterPanel key={`${project.id}-${selection}`} preview={preview} selectedId={selection} busy={busy} edit={edit}
               tryOut={tryOut} onBrush={setBrush} onSelect={setSelection} />
-            : panels.tool === "spells" ? <SpellsPanel key={`${project.id}-${newSpell}`} first={newSpell} preview={preview} busy={busy} volume={settings.sound} edit={edit} onPlay={togglePlay} onField={showField} drawViews={fieldViews} />
+            : panels.tool === "spells" ? <SpellsPanel key={`${project.id}-${newSpell}`} first={newSpell} preview={preview} busy={busy} volume={settings.sound} edit={edit} onPlay={togglePlay} onField={showField} drawViews={fieldViews} draw={drawPortrait} file={modelFile} />
             : panels.tool === "plants" ? <PlantsPanel key={project.id} busy={busy} edit={edit} onBrush={setBrush} />
             : <div className="editor editor--panel"><MaterialEditor key={project.id} saved={preview.terrain_material ?? null}
               surfaces={GROUNDS} covers={[preview.terrain.size_m, preview.terrain.size_m]} busy={busy} ownLook="Natural ground"
@@ -1265,7 +1265,7 @@ export default function App() {
       {designs?.designs && !playing && <DesignPicker key={designs.id} request={designs.message} tall={designs.designs.kind === "person"} swap={Boolean(designs.designs.placed && sceneHas(project!, designs.designs.placed))} busy={busy} problem={designProblem}
         rounds={designs.designs.rounds.map(({ title, designs: each }) => ({ title, designs: each.map((design) => ({
           id: design.id, name: design.name, differs: design.differs, state: "ready" as const,
-          preview: design.spell || designs.designs!.kind === "enemy" ? { kind: "moving" as const, play: (page: HTMLCanvasElement) => playDesign(spellOf(design) ?? shownOf(design), page, setDesignProblem) }
+          preview: design.spell || designs.designs!.kind === "enemy" ? { kind: "moving" as const, play: (page: HTMLCanvasElement) => playDesign(spellOf(design) ?? shownOf(design), page, setDesignProblem, modelFile) }
             : { kind: "model" as const, open: () => viewportRef.current?.meet(shownOf(design)) ?? Promise.resolve(null) },
         })) }))}
         question={designs.designs.question} picked={designs.designs.picked} made={madeHow(designs.designs)}

@@ -24,8 +24,22 @@ Shown = Literal["itself", "ghost", "ice", "fire", "stone"]
 # when its own is shorter: a spell has to be seen.
 MOST_THINGS, LEAST, MOST, SEEN = 12, 0.2, 40.0, 1.8
 # What says how something looks. Where it stands and what it does in Play isn't part of it.
-LOOK = ("prop_kind", "species", "category", "color", "accent", "emissive", "neon", "asset", "material", "roof_material",
-        "foliage", "building", "wall", "window_grid")
+LOOK = (
+    "prop_kind",
+    "species",
+    "category",
+    "color",
+    "accent",
+    "emissive",
+    "neon",
+    "asset",
+    "material",
+    "roof_material",
+    "foliage",
+    "building",
+    "wall",
+    "window_grid",
+)
 # Characters of it that fit into a spell. A surface with large pictures of its own is left out.
 MOST_LOOK = 400_000
 
@@ -59,9 +73,14 @@ class Body(BaseModel):
         if not re.fullmatch(r"[a-z0-9_]{1,60}", str(asset.get("archetype"))):
             raise ValueError("a spell's thing needs a shape.")
         params = asset.get("params") or {}
-        if not isinstance(params, dict) or len(params) > 60 or any(
+        if (
+            not isinstance(params, dict)
+            or len(params) > 60
+            or any(
                 not isinstance(value, (int, float, str, bool)) or isinstance(value, str) and len(value) > 80
-                for value in params.values()):
+                for value in params.values()
+            )
+        ):
             raise ValueError("a spell's thing has measures that can't be built.")
         if len(json.dumps(asset)) > MOST_LOOK:
             raise ValueError("a spell's thing is too detailed.")
@@ -75,6 +94,8 @@ class Thing(PartModel):
     body: Body = Body()
     # Metres from side to side, up and deep.
     size: tuple[float, float, float] = (1.0, 1.0, 1.0)
+    # The size it was modelled in, when that is another one: a house that is thrown still has all its floors.
+    made: tuple[float, float, float] | None = None
     # Thrown from beside the caster, falling from the sky, rising out of the ground, or driving ahead over the ground
     # and through whoever stands there.
     goes: Goes = "throw"
@@ -88,9 +109,22 @@ class Thing(PartModel):
             raise ValueError("a spell's thing is at most 60 metres long.")
         return size
 
+    @field_validator("made")
+    @classmethod
+    def _was_made(cls, made: tuple[float, float, float] | None) -> tuple[float, float, float] | None:
+        if made and not all(0.01 <= each <= 1000 for each in made):
+            raise ValueError("a spell's thing was modelled in a size that can't be.")
+        return made
+
     def saved(self) -> dict[str, Any]:
-        return {**self.model_dump(exclude={"body"}), "size": [round(each, 3) for each in self.size],
-                "body": self.body.model_dump(exclude_none=True)}
+        size = [round(each, 3) for each in self.size]
+        made = [round(each, 3) for each in self.made or self.size]
+        return {
+            **self.model_dump(exclude={"body", "made"}),
+            "size": size,
+            **({"made": made} if made != size else {}),
+            "body": self.body.model_dump(exclude_none=True),
+        }
 
 
 def object_of(entry: dict[str, Any]) -> dict[str, Any]:
@@ -106,9 +140,13 @@ def thing_of(item: dict[str, Any]) -> Thing:
     for surface in ("material", "roof_material"):
         if len(json.dumps(look.get(surface) or {})) > MOST_LOOK:
             del look[surface]
-    less = min(1.0, MOST / max(item["size"]))
-    return Thing(label=str(item.get("label") or "Thing")[:40], body=Body(kind=item.get("kind", "prop"), **look),
-                 size=tuple(max(0.01, round(float(each) * less, 3)) for each in item["size"]))
+    less, made = min(1.0, MOST / max(item["size"])), tuple(max(0.01, round(float(each), 3)) for each in item["size"])
+    return Thing(
+        label=str(item.get("label") or "Thing")[:40],
+        body=Body(kind=item.get("kind", "prop"), **look),
+        size=tuple(max(0.01, round(each * less, 3)) for each in made),
+        made=made,
+    )
 
 
 def scaled(thing: Thing, times: float) -> Thing:
@@ -132,7 +170,9 @@ def painted(thing: Thing, color: str) -> Thing:
 def whole_thing(ask: Thing | None) -> dict[str, Any]:
     """A thing with everything it needs. Without one it's an anvil."""
     if ask is None or not ask.body.asset:
-        return scaled(thing_of(object_of(PIECES["piece_anvil"])), SEEN / 1.02).model_copy(update={"goes": "fall"}).saved()
+        return (
+            scaled(thing_of(object_of(PIECES["piece_anvil"])), SEEN / 1.02).model_copy(update={"goes": "fall"}).saved()
+        )
     return ask.saved()
 
 
@@ -154,8 +194,12 @@ def named_for(thing: dict[str, Any], count: int = 1) -> str:
 
 def is_called(thing: dict[str, Any], count: int = 1) -> str:
     """ "An anvil", "a ghostly red car" or "3 barrels of ice"."""
-    before, after = {"ghost": ("ghostly ", ""), "fire": ("burning ", ""), "ice": ("", " of ice"),
-                     "stone": ("", " of stone")}.get(thing["shown"], ("", ""))
+    before, after = {
+        "ghost": ("ghostly ", ""),
+        "fire": ("burning ", ""),
+        "ice": ("", " of ice"),
+        "stone": ("", " of stone"),
+    }.get(thing["shown"], ("", ""))
     name = f"{before}{_name(thing, count)}{after}"
     return f"{count} {name}" if count > 1 else f"{'an' if name[0].casefold() in 'aeiou' else 'a'} {name}"
 
@@ -172,13 +216,19 @@ def sends(thing: dict[str, Any], count: int, aim: str) -> str:
     """What it does, in plain words."""
     who, one, spot = f"{is_called(thing, count)}, {large(thing)},", count == 1, aim == "look"
     if thing["goes"] == "fall":
-        return f"{who} fall{'s' if one else ''} from the sky {'where you look' if spot else 'onto the enemy you aim at'}"
+        return (
+            f"{who} fall{'s' if one else ''} from the sky {'where you look' if spot else 'onto the enemy you aim at'}"
+        )
     if thing["goes"] == "rise":
-        return (f"{who} break{'s' if one else ''} out of the ground "
-                f"{'where you look' if spot else 'under the enemy you aim at'}")
+        return (
+            f"{who} break{'s' if one else ''} out of the ground "
+            f"{'where you look' if spot else 'under the enemy you aim at'}"
+        )
     if thing["goes"] == "drive":
-        return (f"{who} come{'s' if one else ''} up beside you and charge{'s' if one else ''} through "
-                f"{'whoever stands where you look' if spot else 'the enemy you aim at'}")
+        return (
+            f"{who} come{'s' if one else ''} up beside you and charge{'s' if one else ''} through "
+            f"{'whoever stands where you look' if spot else 'the enemy you aim at'}"
+        )
     return f"{who} fl{'ies' if one else 'y'} {'to where you look' if spot else 'at the enemy you aim at'}"
 
 

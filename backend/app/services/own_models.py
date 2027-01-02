@@ -17,6 +17,8 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from app.services.spell_things import models_of
+
 ARCHETYPE = "own_model"
 FOLDER = "models"
 MAX_BYTES = 120_000_000
@@ -210,4 +212,6 @@ def models_in(project: dict[str, Any]) -> set[str]:
     things += [version["look"].get("asset") for item in objects for version in item.get("versions") or []]
     things += [entry.get("recipe") for entry in (project.get("asset_library") or {}).values()
                if isinstance(entry, dict)]
+    # What its spells send out needn't stand in the world.
+    things += models_of((project.get("preview") or {}).get("spells"))
     return {name for asset in things if (name := model_of({"asset": asset}))}

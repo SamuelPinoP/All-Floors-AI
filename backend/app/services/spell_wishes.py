@@ -66,7 +66,8 @@ WISHES = [Wish(re.compile(rf"\b(?:{said})(?![\w'])", re.I), *rest) for said, *re
      rf"|trap)s?\s+{_THEM}(?:\s+(?:still|in place"
      r"|from moving))?", "hold an enemy like that", "It can hold one still: say \"that stuns enemies for 3 seconds\".",
      ("ice", "lightning")),
-    (r"mana|(?:cost|use|need|drain)s?\s+(?:mana|energy|stamina)|charg(?:e|es|ed|ing)(?:\s+up)?|level(?:s|ed"
+    (r"mana|(?:cost|use|need|drain)s?\s+(?:mana|energy|stamina)|charg(?:e|es|ed|ing)(?:\s+up)?"
+     r"(?!\s+(?:at|into|through|over|towards?)\b)|level(?:s|ed"
      r"|ing)?\s*up"
      r"|upgrad\w*|combos?|xp|skill points?", "be charged, paid for or levelled up",
      "The wait between two casts is what holds it back, such as \"every 10 seconds\"."),
@@ -85,7 +86,8 @@ WISHES = [Wish(re.compile(rf"\b(?:{said})(?![\w'])", re.I), *rest) for said, *re
      r"|gets?|attacks?)(?:\s+(?:near\w*|close|me))?", "start by itself", "It starts when you press its key."),
 )]
 NAMED = {"ice": "ice", "fire": "fire", "lightning": "lightning", "dark": "dark glass", "ghost": "a ghost ship",
-         "stone": "stone", "thing": "a model", "water": "water", "wind": "wind", "poison": "poison", "arcane": "arcane", "light": "light"}
+         "stone": "stone", "thing": "a model", "water": "water", "wind": "wind", "poison": "poison",
+         "arcane": "arcane", "light": "light"}
 # Words that also say how something else looks or where it is, so alone they don't ask for a second element.
 ALSO = re.compile(r"\b(?:light|air|sun|earth|cold|dark(?!\s+(?:magic|glass|energy))\w*|shadow\w*|water|storm"
              r"|shock|burn\w*|freez\w*"

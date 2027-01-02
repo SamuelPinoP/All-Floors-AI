@@ -14,8 +14,10 @@ import { around, takeLight, type Around } from "./light";
 import { Lightning } from "./lightning";
 import { Marks } from "./marks";
 import { Stone } from "./stone";
+import type { Models } from "./models";
 import { Motes } from "./motes";
 import { EffectsPass } from "./pass";
+import { Things } from "./things";
 import { Touches } from "./touches";
 import { Trails } from "./trails";
 
@@ -75,7 +77,7 @@ export class Magic {
   /** Drawn by `pass`, over the finished picture; or part of the world itself when there is no such pass. */
   readonly scene = new THREE.Scene();
   /** What is as solid as the world and belongs into it: it has shadows, and the sun lights it. */
-  readonly solid: THREE.Object3D;
+  readonly solid = new THREE.Group();
   readonly pass: EffectsPass | null;
   readonly lights: SpellLights;
   /** How far the view is pushed now, in metres. */
@@ -89,13 +91,15 @@ export class Magic {
   private ghost: Ghost;
   private earth: Earth;
   private stone: Stone;
+  private things: Things;
   private touches: Touches;
   private eye = new THREE.Vector3();
   private wind = new THREE.Vector3();
   private shaken = 0;
   private calm: boolean;
 
-  constructor(quality: Quality, camera: THREE.PerspectiveCamera, bodies: Bodies, height: (x: number, z: number) => number) {
+  /** `models` brings what spells send that they don't make themselves. */
+  constructor(quality: Quality, camera: THREE.PerspectiveCamera, bodies: Bodies, height: (x: number, z: number) => number, models: Models | null = null) {
     const pictured = quality.contactSamples > 0, share = SHARE[quality.level], { around: light, scene } = this;
     this.pass = pictured ? new EffectsPass(camera, scene, light) : null;
     this.lights = new SpellLights(light);
@@ -118,12 +122,16 @@ export class Magic {
     this.ghost = new Ghost(this.stage);
     this.earth = new Earth(this.stage);
     this.stone = new Stone(this.stage, this.earth);
-    this.solid = this.stone.group;
+    this.things = new Things(this.stage, this.earth, models);
+    this.solid.add(this.stone.group, this.things.group);
     this.touches = new Touches(this.stage);
   }
 
   /** Whether there is anything to see. */
-  get active() { return this.ice.busy || this.fire.busy || this.lightning.busy || this.dark.busy || this.ghost.busy || this.stone.busy || this.touches.busy || this.stage.motes.all.length > 0 || this.stage.trails.busy || Boolean(this.stage.marks?.visible); }
+  get active() { return this.ice.busy || this.fire.busy || this.lightning.busy || this.dark.busy || this.ghost.busy || this.stone.busy || this.things.busy || this.touches.busy || this.stage.motes.all.length > 0 || this.stage.trails.busy || Boolean(this.stage.marks?.visible); }
+
+  /** Brings the models that these spells send, so that they are there when they are cast. */
+  expect(spells: readonly Spell[]): Promise<void> { return this.things.expect(spells); }
 
   /** One frame, after the fight has moved. */
   update(delta: number, fight: Fight, thuds: readonly Thud[], camera: THREE.Camera, sky: SkyState, picture: THREE.Texture | null, wind: THREE.Vector2) {
@@ -141,6 +149,7 @@ export class Magic {
         else if (kind === "fire") this.fire.happen(event);
         else if (kind === "lightning") this.lightning.happen(event, cast);
         else if (kind === "stone") this.stone.happen(event);
+        else if (kind === "thing") this.things.happen(event, cast);
         this.dark.happen(event);
         this.ghost.happen(event, cast);
         this.earth.happen(event);
@@ -159,6 +168,7 @@ export class Magic {
     this.dark.update(delta, fight.fields, foes, this.eye);
     this.ghost.update(delta, fight.casts);
     this.stone.update(delta, fight.casts);
+    this.things.update(delta, fight.casts, this.eye);
     stage.wear(null);
     this.touches.update(delta, fight, this.eye);
     this.wind.set(wind.x * 0.5, 0.02, wind.y * 0.5);
@@ -178,11 +188,13 @@ export class Magic {
     this.dark.dispose();
     this.ghost.dispose();
     this.stone.dispose();
+    this.things.dispose();
     this.touches.dispose();
     this.stage.motes.dispose();
     this.stage.trails.dispose();
     this.stage.marks?.dispose();
     this.pass?.dispose();
     this.scene.removeFromParent();
+    this.solid.removeFromParent();
   }
 }

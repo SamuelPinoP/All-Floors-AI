@@ -1,3 +1,4 @@
+import type { SceneObject } from "../types";
 import type { Bolt, Caster, Spell, V3 } from "./spells";
 
 /** A model that a spell sends: a copy of how something looks, how large it is, how it comes and what it's made of. `Thing` in `backend/app/services/spell_things.py` checks it. */
@@ -7,12 +8,18 @@ export interface Thing {
   body: { kind: string; prop_kind?: string; color: string; accent: string } & Record<string, unknown>;
   /** Metres from side to side, up and deep. */
   size: V3;
+  /** The size that it was modelled in, when that is another one. A house that is thrown still has all its floors. */
+  made?: V3;
   goes: "throw" | "fall" | "rise" | "drive";
   shown: Shown;
 }
 export const GOES = ["throw", "fall", "rise", "drive"] as const;
 export const SHOWN = ["itself", "ghost", "ice", "fire", "stone"] as const;
 export type Shown = (typeof SHOWN)[number];
+
+/** A spell's thing as an object that stands nowhere, at the size it was modelled in. */
+export const objectOf = ({ label, body, size, made }: Thing): SceneObject =>
+  ({ id: "spell-thing", label, category: "For games", emissive: 0, ...body, position: [0, 0, 0], rotation_y: 0, size: [...(made ?? size)] }) as unknown as SceneObject;
 
 /** When things happen in a cast, in seconds. `TIMING` in `spells.ts` has the same for other kinds. */
 export const THING = { first: 0.15, forming: 0.45, grows: 0.6, holds: 0.15, leaving: 0.9, speed: 20, ends: 0.35 };

@@ -153,7 +153,8 @@ _SENDS = (
          shown="stone"),
     Plan("Falling ghost", "{who} sink{s} out of the sky onto the enemy", "thing", "fall", "fall", 1, 1.3, 0.8,
          shown="ghost"),
-    Plan("Burning run", "{who} charge{s} through everyone on the way, with flames behind {it}", "thing", "drive", count=1,
+    Plan("Burning run", "{who} charge{s} through everyone on the way, with flames behind {it}", "thing", "drive",
+         count=1,
          shown="fire"),
     Plan("Cold throw", "{who} fl{y} at the enemy and shatter{s}", "thing", "throw", count=1, shown="ice"),
 )
@@ -227,7 +228,8 @@ _PACES = (
     ("Slow", "slower, with a deeper sound", {"speed": 0.6, "pitch": 0.75}),
     ("Swift", "much faster, with a sharper sound", {"speed": 1.7, "pitch": 1.2}),
     ("Loud", "with a much deeper and louder sound", {"loud": 1.6, "pitch": 0.65}),
-    ("Huge", "nearly twice as large", {"size": 1.8}), ("Small", "half as large, and faster", {"size": 0.5, "speed": 1.4}),
+    ("Huge", "nearly twice as large", {"size": 1.8}),
+    ("Small", "half as large, and faster", {"size": 0.5, "speed": 1.4}),
 )
 # What else can be different about a model that somebody liked.
 _LIKE_A_THING = (
@@ -483,7 +485,8 @@ def _thing(recipe: Recipe, plan: Plan, says: str, changes: tuple[dict[str, Any],
         says = says.replace(mark, text)
     if kept.get("aim") == "look":
         says = says.replace("the enemy", "the spot you look at")
-    return {"thing": whole, "count": count, "damage": kept["damage"] if "damage" in recipe.said else usual_damage(count),
+    return {"thing": whole, "count": count,
+            "damage": kept["damage"] if "damage" in recipe.said else usual_damage(count),
             }, f"{says}. {large(whole)[0].upper()}{large(whole)[1:]}"
 
 
