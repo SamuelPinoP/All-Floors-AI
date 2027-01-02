@@ -48,7 +48,7 @@ def test_an_effect_says_whom_it_touches_and_only_what_it_can_do_to_them() -> Non
     assert "does" in complete(Spell(id=made["id"], element="ice"), [made])
     assert "does" not in complete(Spell(id=made["id"], element="fire"), [made])
     for wrong in ({"what": "burn", "whom": "you"}, {"what": "shield"}, {"what": "slow", "much": 3},
-                  {"what": "sleep"}, {"what": "heal", "whom": "dragons"}):
+                  {"what": "fly"}, {"what": "sleep", "whom": "you"}, {"what": "heal", "whom": "dragons"}):
         with pytest.raises(ValidationError):
             Effect.model_validate(wrong)
 
@@ -154,3 +154,18 @@ def test_a_spell_for_allies_says_who_they_are() -> None:
     made = complete(asked.spell, [])
     assert _does(made) == [("heal", "allies", 30, 0)]
     assert "make Mara my ally" in told(made, new=True)
+
+
+@pytest.mark.parametrize(("sentence", "effect", "says"), [
+    ("Create a fire spell with one fireball that pulls the enemy towards me",
+     {"what": "pull", "whom": "enemies", "much": 14.0, "lasts": 0.0}, "pulls enemies closer"),
+    ("Create a fire spell that puts enemies to sleep for 8 seconds",
+     {"what": "sleep", "whom": "enemies", "much": 0.0, "lasts": 8.0}, "puts enemies to sleep for 8 seconds"),
+    ("A lightning spell that makes the enemy fall asleep",
+     {"what": "sleep", "whom": "enemies", "much": 0.0, "lasts": 6.0}, "puts enemies to sleep"),
+])
+def test_a_spell_pulls_and_puts_to_sleep(sentence: str, effect: dict, says: str) -> None:
+    asked = read(sentence, {})
+    assert asked and asked.spell and not asked.notes
+    made = complete(asked.spell, [])
+    assert effect in made["does"] and says in told(made, new=True)

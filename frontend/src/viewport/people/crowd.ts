@@ -292,10 +292,11 @@ export class Crowd {
   /** What somebody does right now: who they look at, and whose turn it is to speak. */
   private motion(member: Member, player: THREE.Vector3 | null): Motion {
     const { object, place, talk, seat, stroll } = member, eyes = place.position.y + object.size[1] * 0.93, ally = this.allies.get(object.id);
-    if (ally && (ally.pace > 0.05 || ally.doing !== "rest")) {
+    const sleeps = ally instanceof Foe && ally.sleeps > 0;
+    if (ally && (ally.pace > 0.05 || ally.doing !== "rest" || sleeps)) {
       // A blow is one hand that draws back and shoots forward. Whoever is down sits on the ground until they have their breath back.
       const { lands, over } = ally instanceof Foe ? ATTACKS[ally.attack.how] : HIT, cast = ally.doing !== "strike" ? undefined : ally.since < lands ? ally.since / lands : Math.min(2, 1 + (ally.since - lands) / (over - lands));
-      return { speed: ally.pace, height: 0, doing: ally.beaten ? "sit" : "stand", seat: 0.03, cast };
+      return { speed: ally.pace, height: 0, doing: ally.beaten || sleeps ? "sit" : "stand", seat: 0.03, cast };
     }
     const does = member.errand ? "walk" : object.person?.doing ?? "stand", listens = this.talking?.id === object.id;
     if (listens && player) {

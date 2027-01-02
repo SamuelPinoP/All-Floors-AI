@@ -2,9 +2,9 @@ import type { FieldShape } from "./fields";
 
 /** One thing that a part of a spell does, and to whom. `Effect` in `backend/app/services/spells.py` checks it. */
 export interface Effect {
-  what: "damage" | "slow" | "freeze" | "burn" | "stop" | "blind" | "push" | "heal" | "shield";
+  what: "damage" | "slow" | "freeze" | "burn" | "stop" | "blind" | "push" | "pull" | "sleep" | "heal" | "shield";
   whom: "enemies" | "allies" | "you" | "everyone";
-  /** Health for damage, heal and shield, health a second for burn, metres a second for push, and a share for slow. A field does as much every second. */
+  /** Health for damage, heal and shield, health a second for burn, metres a second for push and pull, and a share for slow. A field does as much every second. */
   much: number;
   /** Seconds it goes on, or 0 for as long as usual. */
   lasts: number;

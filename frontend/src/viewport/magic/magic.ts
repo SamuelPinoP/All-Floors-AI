@@ -16,6 +16,7 @@ import { Marks } from "./marks";
 import { Stone } from "./stone";
 import { Motes } from "./motes";
 import { EffectsPass } from "./pass";
+import { Touches } from "./touches";
 import { Trails } from "./trails";
 
 /** Where enemies' bodies are, for what sticks in them. */
@@ -88,6 +89,7 @@ export class Magic {
   private ghost: Ghost;
   private earth: Earth;
   private stone: Stone;
+  private touches: Touches;
   private eye = new THREE.Vector3();
   private wind = new THREE.Vector3();
   private shaken = 0;
@@ -117,10 +119,11 @@ export class Magic {
     this.earth = new Earth(this.stage);
     this.stone = new Stone(this.stage, this.earth);
     this.solid = this.stone.group;
+    this.touches = new Touches(this.stage);
   }
 
   /** Whether there is anything to see. */
-  get active() { return this.ice.busy || this.fire.busy || this.lightning.busy || this.dark.busy || this.ghost.busy || this.stone.busy || this.stage.motes.all.length > 0 || this.stage.trails.busy || Boolean(this.stage.marks?.visible); }
+  get active() { return this.ice.busy || this.fire.busy || this.lightning.busy || this.dark.busy || this.ghost.busy || this.stone.busy || this.touches.busy || this.stage.motes.all.length > 0 || this.stage.trails.busy || Boolean(this.stage.marks?.visible); }
 
   /** One frame, after the fight has moved. */
   update(delta: number, fight: Fight, thuds: readonly Thud[], camera: THREE.Camera, sky: SkyState, picture: THREE.Texture | null, wind: THREE.Vector2) {
@@ -141,6 +144,7 @@ export class Magic {
         this.dark.happen(event);
         this.ghost.happen(event, cast);
         this.earth.happen(event);
+        if (event.what === "touches") { stage.wear(null); this.touches.happen(event); }
       }
       stage.wear(null);
       for (const thud of thuds) this.earth.thud(thud);
@@ -156,6 +160,7 @@ export class Magic {
     this.ghost.update(delta, fight.casts);
     this.stone.update(delta, fight.casts);
     stage.wear(null);
+    this.touches.update(delta, fight, this.eye);
     this.wind.set(wind.x * 0.5, 0.02, wind.y * 0.5);
     stage.motes.update(delta, this.eye, this.wind);
     stage.trails.update(delta, this.eye);
@@ -173,6 +178,7 @@ export class Magic {
     this.dark.dispose();
     this.ghost.dispose();
     this.stone.dispose();
+    this.touches.dispose();
     this.stage.motes.dispose();
     this.stage.trails.dispose();
     this.stage.marks?.dispose();

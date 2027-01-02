@@ -107,10 +107,11 @@ FOR_YOU = ("damage", "push", "heal", "shield")
 class Effect(PartModel):
     """One thing that a part of a spell does, and to whom (#430). `engine/fight.ts` carries it out."""
 
-    what: Literal["damage", "slow", "freeze", "burn", "stop", "blind", "push", "heal", "shield"]
+    what: Literal["damage", "slow", "freeze", "burn", "stop", "blind", "push", "pull", "sleep", "heal",
+                  "shield"]
     whom: Literal["enemies", "allies", "you", "everyone"] = "enemies"
-    # Health for damage, heal and shield, health a second for burn, metres a second for push, and a share from 0 to 1
-    # for slow. A field does as much every second to whoever stands in it.
+    # Health for damage, heal and shield, health a second for burn, metres a second for push and pull, and a share
+    # from 0 to 1 for slow. A field does as much every second to whoever stands in it.
     much: float = Field(default=10, ge=0, le=10_000, allow_inf_nan=False)
     # Seconds it goes on. 0 is as long as usual.
     lasts: float = Field(default=0, ge=0, le=120, allow_inf_nan=False)
