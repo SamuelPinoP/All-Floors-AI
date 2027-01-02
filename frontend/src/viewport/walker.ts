@@ -63,6 +63,14 @@ function open(preview: Preview, x: number, z: number, toX: number, toZ: number, 
   return rise <= Math.max(run * STEEPEST, 0.0005) || rise <= STEP && land > groundHeight(preview.terrain, toX, toZ) + 0.01;
 }
 
+/** Whether somebody who wants to go on stands before land that is too steep to climb, and hardly moves. */
+export function tooSteep({ x, z, vx, vz, jump, swim, on }: Walker, wishX: number, wishZ: number, preview: Preview): boolean {
+  const wish = Math.hypot(wishX, wishZ);
+  if (!wish || swim || on || jump.height > 0 || (vx * wishX + vz * wishZ) / wish > wish * 0.3) return false;
+  const rise = (far: number) => landAt(preview, x + wishX / wish * far, z + wishZ / wish * far) - landAt(preview, x, z);
+  return rise(0.4) > 0.4 * STEEPEST && rise(0.9) > 0.9 * STEEPEST;
+}
+
 /** Whether a swimmer gets from one place to the next. `grip` is how high feet would have to be to step on what the hands reach. */
 function swims(preview: Preview, x: number, z: number, toX: number, toZ: number, feet: number, grip: number, blocked?: Blocked): boolean {
   const land = landAt(preview, toX, toZ), to = { x: toX, z: toZ };

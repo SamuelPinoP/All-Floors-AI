@@ -1102,7 +1102,7 @@ export default function App() {
       hidden: hidden.size, selection: shownProject && selectedObjects.length ? thingActions().flat() : [],
       openWorld: (id) => go({ view: "world", id }), goHome: () => go({ view: "home" }), settings: setSettingsTab, play: togglePlay,
       exportWorld: () => setExporting(true), history: (step) => void restoreEditHistory((project?.edit_history?.cursor ?? 0) + step),
-      tool: (tool) => show({ tool }), details: (detailsTab) => show({ details: true, detailsTab }), look: (side) => viewportRef.current?.look(side),
+      tool: (tool) => show({ tool }), details: (detailsTab) => show({ details: true, detailsTab }), look: (side) => viewportRef.current?.look(side), showView: (view) => viewportRef.current?.showView(view),
       sky: (sky) => {
         if (!project?.preview) return;
         const track = skyOf(project.preview);
@@ -1302,6 +1302,7 @@ export default function App() {
       {exporting && project && <ExportDialog project={project} onClose={() => setExporting(false)}
         model={(side) => viewportRef.current?.exportModel(side) ?? Promise.reject(new Error("The 3D view isn't ready."))}
         pack={(side) => viewportRef.current?.exportPack(project.name, undefined, side) ?? Promise.reject(new Error("The 3D view isn't ready."))}
+        unreal={(side) => viewportRef.current?.exportUnreal(project.name, side) ?? Promise.reject(new Error("The 3D view isn't ready."))}
         canReach={canReach} />}
       {alert}
     </div>

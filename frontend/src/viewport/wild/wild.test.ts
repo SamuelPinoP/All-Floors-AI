@@ -35,6 +35,23 @@ describe("where wild things lie", () => {
     expect(of(world().things, "log")).toHaveLength(0);
   });
 
+  it("has young trees at the rim of a wood, children of the trees around them (#382)", () => {
+    const mixed = wood.map((object, i) => ({ ...object, species: undefined, asset: { archetype: i % 2 ? "oak_tree" : "birch_tree", materials: {} } })) as unknown as SceneObject[];
+    const young = of(world({ objects: mixed }).things, "sapling"), around = ({ x, z }: WildThing, metres: number) => mixed.filter((other) => Math.hypot(other.position[0] - x, other.position[2] - z) < metres).length;
+    expect(young.length).toBeGreaterThan(3);
+    for (const thing of young) {
+      expect(["oak", "birch"]).toContain(thing.tree);
+      expect(thing.size).toBeGreaterThan(1);
+      expect(thing.size).toBeLessThan(3.8);
+      expect(around(thing, 14)).toBeGreaterThan(0);
+      expect(around(thing, 2.1)).toBe(0);
+    }
+    // In the heart of a wood it is too dark for them.
+    const heart = mixed.reduce((most, { position: [x, , z] }) => Math.max(most, around({ x, z } as WildThing, 14)), 0);
+    expect(young.reduce((sum, thing) => sum + around(thing, 14), 0) / young.length).toBeLessThan(heart * 0.7);
+    expect(of(world().things, "sapling")).toHaveLength(0);
+  });
+
   it("leaves no broken branches under palms, which have none to lose", () => {
     const palms = wood.map((object) => ({ ...object, species: "palm" })) as SceneObject[];
     expect(of(world({ objects: wood }).things, "branch").length).toBeGreaterThan(3);
@@ -111,6 +128,8 @@ describe("walking among them", () => {
     expect(walk("stump")).toBeLessThan(2.4);
     expect(walk("bush")).toBeGreaterThan(8);
     expect(walk("branch")).toBeGreaterThan(8);
+    // A young tree that is taller than people has a stem that holds them.
+    expect(walk("sapling")).toBeLessThan(2.7);
   });
 });
 

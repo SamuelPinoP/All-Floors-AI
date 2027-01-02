@@ -12,13 +12,14 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from app.engines import cars
 from app.engines.blockout import PROP_DIMS, TREES
 from app.engines.tree_kinds import KINDS as NAMED_TREES
 from app.services import tree_rows, whereabouts
-from app.services.chat_edit_fallback import _COUNTS, _THINGS, COLORS, NOWHERE, deterministic_edit
+from app.services.chat_edit_fallback import _COUNTS, _THINGS, CAR_PAINT, COLORS, NOWHERE, deterministic_edit
 from app.services.placing import Place, along_a_road, find_spot
 from app.services.play_words import pieces_wanted
-from app.services.scene_edits import MAX_SELECTED_OBJECTS
+from app.services.scene_edits import MAX_SELECTED_OBJECTS, shape_of
 
 Object = dict[str, Any]
 Point = tuple[float, float]
@@ -167,8 +168,6 @@ _HOW = {"big": (1.4, 1.4), "large": (1.4, 1.4), "huge": (2.0, 2.0), "giant": (3.
         "little": (0.7, 0.7), "tiny": (0.45, 0.45), "tall": (1.0, 1.5)}
 _MOST = 40
 _AGES = {"old": "old", "ancient": "old", "very old": "old", "young": "young", "new": "young"}
-# How much larger or smaller another tree is at that age.
-_AGED = {"old": 1.3, "young": 0.5, "grown": 1.0}
 _ROW = re.compile(r"(?:(?:a|an|one|the)\s+)?(?:(?:long|short|straight|neat)\s+)?(?:row|line|avenue|alley)\s+of\s+"
                   r"(?P<item>.+)", re.I)
 _ORCHARD = re.compile(r"(?:(?:a|an|one|the)\s+)?(?:(?:small|little|apple|fruit)\s+)*orchard(?:\s+of\s+apple\s+trees)?",
@@ -208,13 +207,21 @@ def _new(item: str) -> list[dict[str, Any]] | None:
             return None
         across, high, leaves, _ = TREES[species]
         label = {"broadleaf": "Tree", "dead": "Bare tree", "apple": "Apple tree"}.get(species, species.capitalize())
-        across, high = tree_rows.size_of(species, age) or (across * _AGED[age], high * _AGED[age])
+        across, high = tree_rows.size_of(species, age) or (across * tree_rows.AGED[age], high * tree_rows.AGED[age])
         if age != "grown":
             label = f"{age.capitalize()} {label.casefold()}"
         return [{"type": "add_object", "kind": "tree", "label": label, "color": leaves, "species": species,
                  "position": NOWHERE, "size": (across * wide, high * tall, across * wide)}] * count
     if found["age"]:
         return None
+    car = next((name for name, words in cars.WORDS.items() if re.fullmatch(words, one)), None)
+    if car or one in ("car", "vehicle") and count == 1:
+        # Which car a car is, is known from the start, so that the others can differ from it.
+        picked, label = car or random.choice(("sedan", "hatch", "suv")), "SUV" if one == "suv" else one.capitalize()
+        size = PROP_DIMS["vehicle"]
+        return [{"type": "add_object", "kind": "vehicle", "label": label, "position": NOWHERE, "car": picked,
+                 "color": color or (cars.KINDS[picked].color if car else CAR_PAINT),
+                 "size": (size[0] * wide, size[1] * tall, size[2] * wide)}] * count
     if one in _NEW:
         kind, size, usual = _NEW[one]
         return [{"type": "add_object", "kind": kind, "label": one.removeprefix("wooden ").capitalize(),
@@ -438,7 +445,36 @@ def _grow(text: str) -> tuple[str, float, tuple[int, int, int]] | None:
     return found["target"], times, _AXES.get(root, (1, 1, 1))
 
 
+_CARS = re.compile(
+    rf"(?:turn|change|make|swap)\s+(?P<target>.+?)\s+(?:(?:in)?to\s+|for\s+)?an?\s+"
+    rf"(?:{'|'.join(f'(?P<{name}>{words})' for name, words in cars.WORDS.items())})", re.I)
+_SHAPE = re.compile(
+    r"(?:(?:give|make)\s+(?P<target>.+?)\s+(?:another|a different|a new|some other)\s+(?:shape|form|crown)"
+    r"|(?:another|a different|a new)\s+shape\s+for\s+(?P<other>.+)"
+    r"|change\s+the\s+(?:shape|form|crown)\s+of\s+(?P<one>.+))", re.I)
+
+
+def _other(text: str, seen: _Seen) -> Quick | None:
+    """Another car in the place of a car, and another shape for a tree."""
+    if found := _CARS.fullmatch(text):
+        about, more = seen.named(found["target"])
+        if not about or len(about) > MAX_SELECTED_OBJECTS or any(obj["kind"] != "vehicle" for obj in about):
+            return None
+        car = next(name for name in cars.KINDS if found[name])
+        return Quick([{"type": "update_object", "object_id": obj["id"], "car": car} for obj in about], more=more)
+    if found := _SHAPE.fullmatch(text):
+        about, more = seen.named(found["target"] or found["other"] or found["one"])
+        if not about or len(about) > MAX_SELECTED_OBJECTS or any(
+                obj["kind"] != "tree" or obj.get("foliage") for obj in about):
+            return None
+        return Quick([{"type": "update_object", "object_id": obj["id"], "shape": (shape_of(obj) + 1) % 60}
+                      for obj in about], more=more)
+    return None
+
+
 def _change(text: str, seen: _Seen) -> Quick | None:
+    if found := _other(text, seen):
+        return found
     if found := _DELETE.fullmatch(text):
         about, more = seen.named(found["target"])
         if not about:

@@ -2,7 +2,8 @@ import * as THREE from "three";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SceneObject } from "../../types";
 import { quality } from "../quality";
-import { carModel, propFile, propModel, Props, propScale } from "./props";
+import { carIn, carOf } from "./carKinds";
+import { propFile, propModel, Props, propScale } from "./props";
 
 const files = vi.hoisted(() => ({ missing: new Set<string>() }));
 vi.mock("../models/library", () => ({
@@ -88,11 +89,15 @@ describe("street things from finished models", () => {
     expect(new Set(picked)).toEqual(new Set(["sedan", "hatch", "suv", "coupe"]));
     expect(picked).toEqual(Array.from({ length: 60 }, (_, seed) => propModel(car(seed + 1), false)));
     expect(propModel(car(7, "van"), false)).toBe("van");
+    // One that somebody picked goes before its seed, and anything unknown doesn't.
+    const chosen = (params: object) => ({ ...car(7), asset: { ...car(7).asset!, params: { seed: 7, type: "car", ...params } } }) as SceneObject;
+    expect([propModel(chosen({ car: "coupe" }), false), carOf(chosen({ car: "coupe" })), propModel(chosen({ car: "tank" }), false)]).toEqual(["coupe", "coupe", propModel(car(7), false)]);
+    expect(carOf(thing("bench", 0, [1, 1, 1]))).toBeNull();
     expect(propScale("sedan", [2.2, 1.7, 4.8]).toArray()).toEqual([1, 1, 1]);
   });
   it("paints a car but not its tyres, lets light through its glass and lights its lamps at night", async () => {
     const props = new Props(quality("high"), () => {}), car = thing("vehicle", 0, [2.2, 1.7, 4.8], { kind: "vehicle" }), name = propModel(car, false)!;
-    expect(name).toBe(carModel(2, false));
+    expect(name).toBe(carIn({ seed: 1 }));
     props.place([{ object: car, name, y: 0, up: [0.2, 1, 0] }]);
     await props.ready;
     const [paint, trim, glass] = [0, 4, 8].map((i) => props.children[i] as THREE.InstancedMesh), lamps = trim.material as THREE.MeshStandardMaterial, turned = new THREE.Matrix4();

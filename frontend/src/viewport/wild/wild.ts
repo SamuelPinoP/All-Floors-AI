@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { Preview } from "../../types";
-import { barkGrain, type Growing, type TreeLooks } from "../forest";
+import { barkGrain, barkOf, type Growing, type TreeLooks } from "../forest";
 import type { Quality } from "../quality";
 import { landsOf } from "../lands";
 import type { SurfacePictures } from "../surfacePictures";
@@ -110,7 +110,7 @@ export class Wild extends THREE.Object3D {
   private batches = new Map<string, THREE.InstancedMesh>();
   private materials = new Map<string, THREE.MeshStandardMaterial>();
   private seenFrom = new THREE.Vector3(Infinity, 0, 0);
-  /** Bushes for the forest to draw. */
+  /** Bushes and young trees for the forest to draw. */
   growing: Growing[] = [];
   /** What stands in a walker's way. */
   blocks = new WildBlocks([]);
@@ -129,11 +129,12 @@ export class Wild extends THREE.Object3D {
     if (surface !== this.surface) this.empty();
     this.blocks = new WildBlocks(things);
     const lands = landsOf(preview);
-    this.growing = things.filter((thing) => thing.kind === "bush").map((thing) => {
+    this.growing = things.filter(({ kind }) => GROWS.includes(kind)).map((thing) => {
+      if (thing.kind === "sapling") return saplingOf(thing);
       const { theme, preset } = lands.find((land) => land.holds(thing.x, thing.z)) ?? lands[0];
       return growingOf(thing, ["canyon", "plateau"].includes(preset) || theme === "post_apocalyptic", theme);
     });
-    this.items = things.filter((thing) => thing.kind !== "bush").map(itemOf);
+    this.items = things.filter(({ kind }) => !GROWS.includes(kind)).map(itemOf);
     this.surface = surface;
     this.moss.value = dry ? 0 : ruin ? 0.35 : 0.9;
     const groups = new Map<FallenModel, Copy[]>();
@@ -270,7 +271,7 @@ function itemOf(thing: WildThing): Item {
   const place = new THREE.Quaternion().setFromUnitVectors(Y, up.clone().lerp(Y, 1 - lean).normalize()).multiply(new THREE.Quaternion().setFromAxisAngle(Y, turn));
   const skin = kind === "cactus" ? "cactus" : kind === "driftwood" ? "drift" : BARK[thing.tree];
   const drawn = fallenModel(thing), sculpted = drawn ? { model: drawn.model, copy: fallenCopy(drawn.scale, at, place) } : undefined;
-  let body: Body = kind === "bush" ? "log" : kind === "branch" ? "driftwood" : kind, wide: number;
+  let body: Body = kind === "bush" || kind === "sapling" ? "log" : kind === "branch" ? "driftwood" : kind, wide: number;
   if (kind === "log") {
     const thick = 0.8 + tone * 0.5;
     scale.set(size / LOG.length, thick, thick);
@@ -288,6 +289,19 @@ function itemOf(thing: WildThing): Item {
   if (kind === "log" || kind === "stump" || kind === "branch") tint.set(TINTS[BARK[thing.tree]]).multiplyScalar(0.8 + tone * 0.4);
   if (kind === "driftwood") tint.set("#8d8172").lerp(new THREE.Color("#a59a8b"), tone);
   return { sculpted, body, skin, shape: thing.shape, at, matrix: new THREE.Matrix4().compose(at, place, scale), tint, wide };
+}
+
+/** What the forest draws, because it has leaves. */
+const GROWS: readonly WildThing["kind"][] = ["bush", "sapling"];
+/** How wide a young tree is next to its height, and the green of its leaves. */
+const YOUNG: Partial<Record<TreeKind, [number, string]>> = { pine: [0.52, "#4a6a45"], oak: [0.62, "#5f8046"], birch: [0.44, "#7a9a55"], willow: [0.66, "#88a058"], poplar: [0.30, "#64874c"], apple: [0.68, "#678c4b"] };
+
+function saplingOf({ x, y, z, size, tone, turn, tree, shape }: WildThing): Growing {
+  const [wide, green] = YOUNG[tree] ?? [0.56, "#567f4a"];
+  return {
+    kind: tree, shape, at: new THREE.Vector3(x, y - 0.03, z), height: size, width: size * wide * (0.88 + tone * 0.26), turn,
+    leaf: new THREE.Color(green).multiplyScalar(0.85 + tone * 0.35), bark: barkOf(tree).multiplyScalar(0.9 + tone * 0.2),
+  };
 }
 
 const GREENS = ["#7d9c4e", "#8fae52", "#6f9450", "#a2b45a"];

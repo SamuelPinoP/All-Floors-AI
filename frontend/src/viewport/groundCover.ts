@@ -12,8 +12,9 @@ import { GROUND_RULES, KINDS, type TerrainSurface } from "./terrainSurface";
 import { treeKind } from "./forest";
 import { NAMED_TREES } from "./treeHabits";
 import type { TreeKind } from "./treeShapes";
+import { LandAhead } from "./meadow/landAhead";
 import type { Trodden } from "./meadow/trodden";
-import { CONE, FLOOR, LEAF, NEEDLES, SEEDLING, TWIG } from "./meadow/forestFloor";
+import { CONE, FLOOR, LEAF, MOSS, MOSS_GRAIN, NEEDLES, SEEDLING, SHOOT, TWIG } from "./meadow/forestFloor";
 import type { Wind } from "./wind";
 
 interface Planting {
@@ -65,6 +66,7 @@ export class GroundCover {
   private lay: () => void = () => {};
   private map: { value: THREE.Vector3 };
   private places: Places;
+  private ahead: LandAhead;
   private shared: Record<string, THREE.IUniform>;
   private eye = { value: new THREE.Vector3() };
   private feet = { value: new THREE.Vector3(0, -1e5, 0) };
@@ -78,7 +80,7 @@ export class GroundCover {
 
   constructor(
     preview: Preview, growing: Array<Planting | null>, surface: TerrainSurface,
-    outside: (x: number, z: number) => number, quality: Quality, wind: Wind, sun: THREE.IUniform<THREE.Vector3>, trodden: Trodden["uniforms"],
+    outside: (x: number, z: number) => number, drawn: (x: number, z: number) => number, quality: Quality, wind: Wind, sun: THREE.IUniform<THREE.Vector3>, trodden: Trodden["uniforms"],
   ) {
     this.group.name = "ground-cover";
     const { resolution: n, size_m: size, heights } = preview.terrain, cell = size / (n - 1);
@@ -110,9 +112,10 @@ export class GroundCover {
     this.heights = new THREE.DataTexture(land, wide, wide, THREE.RedFormat, THREE.FloatType);
     this.heights.needsUpdate = true;
     this.map = { value: new THREE.Vector3(corner, cell / times, wide) };
+    this.ahead = new LandAhead(drawn, -corner);
     this.places = new Places(
-      Object.fromEntries(Object.entries(surface.uniforms).filter(([name]) => new RegExp(`\\b${name}\\b`).test(GROUND_RULES))),
-      surface.uniforms.groundTints, { value: this.heights }, this.map);
+      Object.fromEntries(Object.entries(surface.uniforms).filter(([name]) => name === "groundFallen" || new RegExp(`\\b${name}\\b`).test(GROUND_RULES))),
+      surface.uniforms.groundTints, { value: this.heights }, this.map, this.ahead);
     this.places.paths = preview.paths ?? [];
     this.shared = {
       coverEye: this.eye, coverFeet: this.feet, coverSun: sun, coverMown: this.mown,
@@ -168,16 +171,21 @@ export class GroundCover {
     const trees = fine ? preview.objects.map(treeKind) : [], share = (kind: TreeKind) => trees.filter((own) => own === kind).length / Math.max(1, trees.filter(Boolean).length);
     const own = share("broadleaf") + NAMED_TREES.reduce((sum, kind) => sum + share(kind), 0), firs = share("pine");
     if (own + firs > 0) {
+      // Each tree has its own below it (groundUse.ts), however few of its kind there are.
       if (own) {
-        add("leaf", "all", { reach: 7, gap: 0.075, amount: own * 1.9, salt: 611.7 }, [FLOOR.leaf(true)], LEAF);
+        add("leaf", "all", { reach: 7, gap: 0.075, amount: 1.9, salt: 611.7 }, [FLOOR.leaf(true)], LEAF);
         add("seedling", "all", { reach: 26, gap: 0.55, amount: own * 0.9 }, [FLOOR.seedling(true), FLOOR.seedling(false)], SEEDLING);
-        add("leaf", "all", { reach: 20, gap: 0.12, amount: own * 1.8, from: 5.5 }, [FLOOR.leaf(false)], LEAF);
+        add("leaf", "all", { reach: 20, gap: 0.12, amount: 1.8, from: 5.5 }, [FLOOR.leaf(false)], LEAF);
       }
       if (firs) {
-        add("needles", "all", { reach: 9, gap: 0.10, amount: firs * 1.4 }, [FLOOR.needles()], NEEDLES);
-        add("cone", "all", { reach: 14, gap: 0.62, amount: firs * 0.5 }, [FLOOR.cone()], CONE, {}, false);
+        add("needles", "all", { reach: 9, gap: 0.10, amount: 1.4 }, [FLOOR.needles()], NEEDLES);
+        add("cone", "all", { reach: 14, gap: 0.62, amount: 0.5 }, [FLOOR.cone()], CONE, {}, false);
       }
       add("twig", "all", { reach: 15, gap: 0.52, amount: 0.55 }, [FLOOR.twig()], TWIG, {}, false);
+      // A cushion and its shoots share their number, and with it their place.
+      const cushions = { gap: 0.17, amount: 0.75, salt: 733.1 };
+      add("moss", "all", { ...cushions, reach: 13 }, [FLOOR.moss()], MOSS, {}, false);
+      add("moss", "all", { ...cushions, reach: 4.5 }, [FLOOR.shoots()], SHOOT);
     }
     if (plants.mushrooms && fine) add("mushroom", "mushrooms", { reach: 22, gap: 0.30, amount: plants.mushrooms }, [mushroom()], MUSHROOM);
     if (plants.shells && fine) add("shell", "shells", { reach: 20, gap: 0.34, amount: plants.shells * 0.35 }, [shell()], SHELL);
@@ -200,16 +208,17 @@ export class GroundCover {
           // Plants know their place in the world, and a tile stands somewhere in it.
           .replace("#include <begin_vertex>", "vec3 transformed = coverPoint - modelMatrix[3].xyz;");
         // Blades are too thin to mirror water: wet grass is only darker.
-        shader.fragmentShader = `#define OWN_WET\n${both ? "#define LEAF_THROUGH 0.8\n" : ""}#define SUN_LEFT vSunlit\nvarying float vSunlit;\nvarying vec3 vCover;\nvarying vec4 vBlade;\n` + shader.fragmentShader
+        shader.fragmentShader = `#define OWN_WET\n${both ? "#define LEAF_THROUGH 0.8\n" : ""}#define SUN_LEFT vSunlit\nvarying float vSunlit;\nvarying vec3 vCover;\nvarying vec4 vBlade;\n${code === MOSS ? MOSS_GRAIN : ""}` + shader.fragmentShader
           // Close by, a blade has a fold along its middle and fine veins beside it.
-          .replace("#include <map_fragment>", "diffuseColor.rgb = vCover * mix(1.0, (1.0 - smoothstep(0.20, 0.0, abs(vBlade.x)) * 0.30) * (0.93 + sin(vBlade.x * 15.0) * 0.07), vBlade.z);")
+          .replace("#include <map_fragment>", code === MOSS ? "diffuseColor.rgb = vCover * (0.45 + 1.1 * mossGrain(vBlade.xyz * 2.6));"
+            : "diffuseColor.rgb = vCover * mix(1.0, (1.0 - smoothstep(0.20, 0.0, abs(vBlade.x)) * 0.30) * (0.93 + sin(vBlade.x * 15.0) * 0.07), vBlade.z);")
           .replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(roughness, 0.44, vBlade.z * vBlade.w);")
           // Thin leaves catch the light from both sides.
           .replace("#include <normal_fragment_begin>", "vec3 normal = normalize(vNormal);\n vec3 nonPerturbedNormal = normal;")
           // The plants around a blade hide the horizon, which it would mirror most of all.
           .replace("#include <aomap_fragment>", "#include <aomap_fragment>\nreflectedLight.indirectSpecular *= 0.25;");
       };
-      material.customProgramCacheKey = () => `meadow-${code === BLOOM ? "bloom" : plant}`;
+      material.customProgramCacheKey = () => `meadow-${code === BLOOM ? "bloom" : code === SHOOT ? "shoot" : plant}`;
       return material;
     }, (x, z, wide) => this.range(x, z, wide)));
   }
@@ -223,6 +232,12 @@ export class GroundCover {
       const height = data[Math.min(side - 1, iz) * side + Math.min(side - 1, ix)];
       if (height < low) low = height;
       if (height > high) high = height;
+    }
+    // Past the end of that map the land is in the piece that goes along with whoever walks there.
+    if (Math.max(-x, x + wide, -z, z + wide) > -corner) {
+      if (Math.max(x, -x - wide, z, -z - wide) > -corner) [low, high] = [Infinity, -Infinity];
+      for (const height of this.ahead.over(x, z, wide)) { low = Math.min(low, height); high = Math.max(high, height); }
+      if (low > high) low = high = 0;
     }
     return [low, high];
   }
@@ -238,7 +253,9 @@ export class GroundCover {
 
   /** `feet` is where the player stands, or null outside Play. `ground` is the height under the camera. */
   update(renderer: THREE.WebGLRenderer, camera: THREE.Camera, ground: number, feet: THREE.Vector3 | null) {
-    const { position } = camera, stamp = this.places.stamp();
+    const { position } = camera;
+    this.ahead.update(position, Math.max(0, ...this.fields.map(({ reach }) => reach)));
+    const stamp = this.places.stamp();
     this.eye.value.copy(position);
     if (feet) this.feet.value.copy(feet);
     else this.feet.value.set(0, -1e5, 0);
@@ -249,6 +266,7 @@ export class GroundCover {
     this.group.removeFromParent();
     this.heights.dispose();
     this.places.dispose();
+    this.ahead.dispose();
     for (const field of this.fields) field.dispose();
     this.fields = [];
   }

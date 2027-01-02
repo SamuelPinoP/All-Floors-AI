@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Preview, SceneObject } from "../types";
-import { BANK_REACH, groundUse } from "./groundUse";
+import { BANK_REACH, fallenUnder, groundUse, LITTER, TRUNK_REACH } from "./groundUse";
 import { planting } from "./groundCover";
 import { levelForRenderer } from "./quality";
 import { groundLook } from "./terrainSurface";
@@ -20,6 +20,24 @@ describe("ground use", () => {
     expect(at(10, -5)[0]).toBe(255);
     expect(at(10, 5)[0]).toBe(0);
     expect(at(10, -5)[2]).toBe(0);
+  });
+
+  it("knows whose leaves lie where, and how near the trunk is (#382)", () => {
+    const grown = (archetype: string, x: number, wide = 8) => ({ ...object("tree", [x, 0, 0], [wide, 11, wide]), asset: { archetype, materials: {} } }) as unknown as SceneObject;
+    const size = 400, map = (objects: SceneObject[]) => {
+      const data = fallenUnder({ objects, terrain: { size_m: 100 } as Preview["terrain"] }, size);
+      return (x: number, z: number) => { const i = (Math.floor((z / 100 + 0.5) * size) * size + Math.floor((x / 100 + 0.5) * size)) * 2; return [data[i] / 16, data[i + 1] / 255]; };
+    };
+    const at = map([grown("oak_tree", -5), grown("birch_tree", 5), grown("pine_tree", 30), grown("pine_tree", 40), grown("pine_tree", 48), { ...grown("shrub", -30), foliage: { species: "shrub" } } as unknown as SceneObject]);
+    expect([at(-7, 0)[0], at(7, 0)[0], at(30, 2)[0]]).toEqual([LITTER.oak, LITTER.birch, LITTER.pine]);
+    // Where no tree stands, leaves that were blown there are the commonest ones, and a bush drops none.
+    expect([at(-30, 0)[0], at(0, 40)[0]]).toEqual([LITTER.pine, LITTER.pine]);
+    expect(at(-5, 0)[1]).toBeGreaterThan(0.95);
+    expect(at(-5, 2.4)[1]).toBeCloseTo(1 - (2.4 - 0.4) / TRUNK_REACH, 1);
+    expect(at(-5, 5)[1]).toBe(0);
+    // A young tree under a large one has its own around it.
+    const two = map([grown("oak_tree", 0, 14), grown("birch_tree", 4, 2)]);
+    expect([two(4, 0.5)[0], two(1, 0)[0]]).toEqual([LITTER.birch, LITTER.oak]);
   });
 
   it("covers the ground under buildings and wears the soil beside them", () => {

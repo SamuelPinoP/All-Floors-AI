@@ -12,8 +12,8 @@ import "./ExportDialog.css";
 const SCENERY = "grass and flowers, which grow around you as you walk, and the movement of water, wind and weather";
 
 /** Every way to take a world out of the studio, and what each file can't hold. */
-export function ExportDialog({ project, model, pack, canReach, onClose }: {
-  project: Project; model: (side: PictureSide) => Promise<Blob>; pack: (side: PictureSide) => Promise<Blob>; canReach: (id: string) => boolean; onClose: () => void;
+export function ExportDialog({ project, model, pack, unreal, canReach, onClose }: {
+  project: Project; model: (side: PictureSide) => Promise<Blob>; pack: (side: PictureSide) => Promise<Blob>; unreal: (side: PictureSide) => Promise<Blob>; canReach: (id: string) => boolean; onClose: () => void;
 }) {
   const [game, setGame] = useState(false);
   const [side, setSide] = useState(PICTURE_SIDE);
@@ -41,6 +41,8 @@ export function ExportDialog({ project, model, pack, canReach, onClose }: {
       without: "the land, roads, water and people", run: () => make("Game-ready models", "-models.zip", () => pack(side)) },
     { title: "Godot project", about: "A game you can open and walk around in, in Godot 4.3 or newer. It has the same world with its people and animals moving, a sky and a player.",
       without: SCENERY, run: () => make("Godot project", "-godot.zip", async () => api.godotProject(project.id, await model(side))) },
+    { title: "Unreal project", about: "A project for Unreal Engine 5.4 or newer that builds its own level the first time you open it: everything at its place, with Unreal's own sun, sky, clouds, mist and grass. New: nobody has opened one in Unreal yet, and its README says what to do if something is missing.",
+      without: "people, animals and monsters, wind, waves and sounds", run: () => make("Unreal project", "-unreal.zip", () => unreal(side)) },
     { title: "Terrain", about: "The bare land as a heightmap, surface masks and a mesh, for a terrain tool.",
       without: "objects, plants, roads and water", href: `${files}/terrain/export` },
     { title: "World file", about: "The whole world in one file, to keep, to move to another PC or to send to someone with All Floors AI. Your undo steps and chat go along.",

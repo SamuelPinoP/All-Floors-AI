@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { holdPointer } from "./holdPointer";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import type { Preview, Road, SceneObject } from "../types";
+import type { Preview, Road, SavedView, SceneObject } from "../types";
 import { Air } from "./air";
 import { Trodden, type Tread } from "./meadow/trodden";
 import { Life } from "./life/life";
@@ -39,7 +39,7 @@ import { firstView } from "./firstView";
 import { overlook } from "./tableModel";
 import { PICTURE_SIDE } from "../lib/exportPictures";
 import { isBeast, Leavers, type Leaver } from "./creatures/leave";
-import { inWorldSize, ObjectModels, personModel, toGlb, worldScene } from "./worldExport";
+import { inWorldSize, ObjectModels, personModel, toGlb, worldScene, type WorldParts } from "./worldExport";
 import { packScene, plainName } from "./gamePack";
 import { dressed, toWorkOn } from "./models/dress";
 import { readModel } from "./models/files";
@@ -77,18 +77,22 @@ import { FightSound } from "../sound/fightSound";
 import { WorldSound } from "../sound/worldSound";
 import { isWinter, Weather } from "./weather";
 import { Wings, type Waiting } from "./wings";
+import { meadowModels } from "./meadow/leave";
+import { WildBlocks } from "./wild/places";
 import { Wild } from "./wild/wild";
 import { woodPictures } from "./wild/wildModels";
 import type { BarkKind } from "./treeShapes";
 import { Rocks } from "./scenery/rocks";
-import { PackMaker, solidsOf, worldPack } from "./worldPack";
+import { scatterMeadow } from "./unreal/meadow";
+import { unrealProject } from "./unreal/project";
+import { collectPack, PackMaker, solidsOf, worldPack, type PackSource } from "./worldPack";
 import { Workbench } from "./editor/workbench";
 import { Turntable } from "./turntable";
 import { clutterOf } from "./streets/clutter";
 import { meetingView, openingView } from "./playStart";
 import { FollowCamera } from "./followCamera";
 import { canReach } from "./walkable";
-import { advance, feetOf, paceOf, standing, type Walker } from "./walker";
+import { advance, feetOf, paceOf, standing, tooSteep, type Walker } from "./walker";
 import { contactShadowVertices } from "./contactShadows";
 import { FOUND_AT, initialTime, nearbyObject, type PlayPosition } from "./playSession";
 import { pbrMaterial, projectGeometry, projectTerrainUV } from "./pbr";
@@ -407,6 +411,8 @@ export class SceneView {
   private wetness = { value: 0 };
   /** Whether the player stands where the land around the world ends. */
   private ended = false;
+  /** How long the player has been walking at a slope that is too steep. Below 0 it was said already, and isn't said again yet. */
+  private climbs = 0;
   private outsideHeight: ((x: number, z: number) => number) | null = null;
   private outsideGround: ((x: number, z: number) => number) | null = null;
   /** The rivers that go on past the edge of the world, and the land beside them. */
@@ -597,8 +603,8 @@ export class SceneView {
     return this.arrival.active || this.wings.opening || this.loadsModels();
   }
 
-  /** Models of rocks, animals and things are still being read. */
-  private loadsModels = () => Boolean(this.rocks?.waiting || this.wild.waiting || this.buildings.props.waiting);
+  /** Models of rocks, animals and things are still being read, or trees still get their pictures. */
+  private loadsModels = () => Boolean(this.rocks?.waiting || this.wild.waiting || this.buildings.props.waiting || this.forest.waiting);
 
   /** The world with the light of its own sky, where it has one. */
   private resolved(preview: Preview): Preview {
@@ -926,8 +932,26 @@ export class SceneView {
   }
 
   /** Whether a trunk or a cactus stands at a spot. */
-  private inTheWay: Blocked = Object.assign((point: { x: number; z: number }, over?: number) => this.wild.blocks.at(point, undefined, over),
+  private inTheWay: Blocked = Object.assign((point: { x: number; z: number }, over?: number) => this.wild.blocks.at(point, undefined, over) || this.inTheWoods(point),
     { top: (point: { x: number; z: number }) => this.wild.blocks.top(point) });
+  /** The trunks in the woods around the land, looked up once somebody walks out there. */
+  private woods: WildBlocks | null = null;
+  private inTheWoods(point: { x: number; z: number }) {
+    if (Math.max(Math.abs(point.x), Math.abs(point.z)) < this.bounds.size / 2) return false;
+    return (this.woods ??= new WildBlocks([], this.forest.posts(this.worldEnd))).at(point);
+  }
+
+  /** How many metres from the middle the world ends for somebody on their feet. */
+  private get worldEnd() { return this.bounds.size / 2 + (this.land?.shape.beyond?.reach ?? Infinity) - 1; }
+
+  /** Mist stands where the world ends, and is seen by whoever comes near it in Play. */
+  private endOfWorld(at: { x: number; z: number } | null) {
+    const end = this.worldEnd, out = at && Number.isFinite(end) ? THREE.MathUtils.smoothstep(Math.max(Math.abs(at.x), Math.abs(at.z)), end - 170, end - 60) : 0;
+    this.air?.end(end, out);
+    if (!this.air) this.rig.closeIn(out);
+    return end;
+  }
+
   /** What the weather has to know about the world. */
   private outdoors = {
     scene: this.scene,
@@ -1008,6 +1032,18 @@ export class SceneView {
     const camera = new THREE.Vector3(...way).setLength(far).add(target);
     camera.y = Math.max(camera.y, this.lowest(camera.x, camera.z));
     this.steering.go([camera.toArray(), target.toArray()]);
+  }
+
+  /** Where the camera is and what it looks at, to keep it as a view of this world. */
+  hereNow(): Omit<SavedView, "name"> {
+    const near = (at: THREE.Vector3) => at.toArray().map((value) => Math.round(value * 100) / 100) as [number, number, number];
+    return { position: near(this.camera.position), target: near(this.controls.target) };
+  }
+
+  /** Goes over to a view that was kept. */
+  showView({ position, target }: Omit<SavedView, "name">) {
+    this.controls.minDistance = Math.min(1, Math.hypot(...position.map((value, i) => value - target[i])));
+    this.steering.go([position, target]);
   }
 
   /** Asks for the menu of what is at a point of the window. */
@@ -1383,8 +1419,9 @@ export class SceneView {
 
   /** Put the player down at a place, on the ground or on what is under a height. */
   private stand(x: number, z: number, y?: number): boolean {
-    const { height, object } = floorAt(this.around, x, z, y ?? -Infinity);
-    if (!canWalk({ x, z }, this.around, this.inTheWay, object ? height : undefined)) return false;
+    // Somebody who saved far out in the hills comes back there.
+    const { height, object } = floorAt(this.around, x, z, y ?? -Infinity), out = Math.max(Math.abs(x), Math.abs(z)) > this.bounds.size / 2 - 1;
+    if (!canWalk({ x, z }, this.around, this.inTheWay, object || out ? height : undefined)) return false;
     this.walk = { ...standing(x, z), ...(object ? { floor: height, on: object.id } : {}) };
     return true;
   }
@@ -1417,25 +1454,63 @@ export class SceneView {
   async exportModel(walls: number = PICTURE_SIDE, side = 2048): Promise<Blob> {
     this.settle();
     const [people] = await Promise.all([this.crowd.outfits("middle"), this.rocks?.ready, this.wild.ready, this.buildings.props.ready]), looks = this.treeLooks(walls);
-    const { preview, land, aroundMesh: around, terrainSurface: surface } = this;
-    if (!preview || !land || !around || !surface) throw new Error("Open a world before you export it.");
+    const { preview } = this;
+    if (!preview) throw new Error("Open a world before you export it.");
     // Many of them would make a file that few programs open, so then each has less to do and a lighter body.
     const beasts = preview.objects.filter(isBeast), few = beasts.length <= 6, leavers = new Leavers(this.renderer, few ? 2048 : 1024, few ? 0 : 1), creatures = new Map<string, Leaver>();
     for (const beast of beasts) creatures.set(beast.id, await leavers.bring(beast, { title: (name) => `${beast.label} ${name}`, only: few ? undefined : ["Stand", "Walk"] }));
+    const ground = this.groundParts(side);
+    return toGlb(worldScene({
+      ...ground.parts, roads: this.lanes, old: this.buildings.old, body: (object) => this.buildings.props.alone(object, this.buildings.old, object.kind === "vehicle" ? 1 : 0), water: this.waters, dressing: [...this.dressing, ...this.stones], scattered: [...(this.rocks?.copies() ?? []), ...this.wild.nodes(looks, this.woodLooks(walls)), ...this.buildings.props.scattered()], objects: preview.objects.map((object) => treeKind(object) ? seated(object, preview.terrain) : object), people, creatures,
+      surfaces: this.ownSurfaces(), walls: this.buildings.pictures(walls), bark: looks, sky: this.rig.state,
+    })).finally(() => {
+      ground.done();
+      for (const outfit of people.values()) free(outfit);
+      leavers.dispose();
+    });
+  }
+
+  /** The land and the hills around it with pictures of their surfaces, for a file. */
+  private groundParts(side: number): { parts: Pick<WorldParts, "terrain" | "around" | "ground" | "aroundGround">; done: () => void } {
+    const { preview, land, aroundMesh: around, terrainSurface: surface } = this;
+    if (!preview || !land || !around || !surface) throw new Error("Open a world before you export it.");
     this.scene.updateMatrixWorld(true);
     // A material moves the ground's places on its pictures; the natural ground needs its own.
     const natural = !preview.terrain_material, terrain = new THREE.Mesh(land.whole(), preview.terrain_material ? this.groundMaterial.set(preview.terrain_material) : surface.material);
     const reach = new THREE.Box3().setFromBufferAttribute(around.geometry.attributes.position as THREE.BufferAttribute).max.x * 2;
     around.geometry.setAttribute("uv", planarUV(around.geometry, reach));
-    return toGlb(worldScene({
-      terrain, around, roads: this.lanes, old: this.buildings.old, body: (object) => this.buildings.props.alone(object, this.buildings.old, object.kind === "vehicle" ? 1 : 0), water: this.waters, dressing: [...this.dressing, ...this.stones], scattered: [...(this.rocks?.copies() ?? []), ...this.wild.nodes(looks, this.woodLooks(walls)), ...this.buildings.props.scattered()], objects: preview.objects.map((object) => treeKind(object) ? seated(object, preview.terrain) : object), people, creatures,
-      surfaces: this.ownSurfaces(), walls: this.buildings.pictures(walls), bark: looks, sky: this.rig.state,
-      ground: natural ? surface.picture(this.renderer, [terrain.geometry], side) : null,
-      aroundGround: surface.picture(this.renderer, [around.geometry, terrain.geometry], this.quality.level === "low" ? side : side * 2, reach),
-    })).finally(() => {
-      terrain.geometry.dispose();
-      for (const outfit of people.values()) free(outfit);
-      leavers.dispose();
+    return {
+      parts: {
+        terrain, around, ground: natural ? surface.picture(this.renderer, [terrain.geometry], side) : null,
+        aroundGround: surface.picture(this.renderer, [around.geometry, terrain.geometry], this.quality.level === "low" ? side : side * 2, reach),
+      },
+      done: () => terrain.geometry.dispose(),
+    };
+  }
+
+  /** This world as a project for Unreal, which builds its own level from it the first time it opens. */
+  async exportUnreal(title: string, side: number = PICTURE_SIDE): Promise<Blob> {
+    this.settle();
+    await Promise.all([this.rocks?.ready, this.wild.ready, this.buildings.props.ready]);
+    await this.buildings.props.lighter;
+    const { preview } = this;
+    if (!preview) throw new Error("Open a world before you export it.");
+    const objects = preview.objects.filter((object) => !isBeast(object)).map((object) => treeKind(object) ? seated(object, preview.terrain) : object);
+    const { files, placements } = await collectPack(this.packSource(objects, false, side));
+    const ground = this.groundParts(4096), none = { terrain: null, ground: null, around: null, aroundGround: null }, bytes = async (scene: THREE.Scene) => new Uint8Array(await (await toGlb(scene)).arrayBuffer());
+    const shared = { old: this.buildings.old, objects: [], surfaces: new Map<string, Own>(), walls: this.buildings.pictures(side), bark: this.treeLooks(side), sky: null };
+    const land = await bytes(worldScene({ ...shared, ...ground.parts, roads: this.lanes, water: new THREE.Group(), dressing: this.dressing })).finally(ground.done);
+    const wet = worldScene({ ...shared, ...none, roads: [], water: this.waters, dressing: [] }), water = wet.children.length ? await bytes(wet) : null;
+    const begin = this.opening(preview), spot = begin ?? { x: 0, z: 0, yaw: 0 }, walkable = this.streets(), { terrain } = preview, mask = decodeMask(terrain.masks?.grass);
+    const green = (x: number, z: number) => {
+      if (!walkable.open(x, z) || walkable.paved(x, z) || this.roadHeights?.at(x, z)) return 0;
+      const at = (value: number) => Math.round((value / terrain.size_m + 0.5) * (terrain.resolution - 1));
+      return mask ? mask[at(z) * terrain.resolution + at(x)] / 255 : 1;
+    };
+    const names = files.filter(({ kind }) => kind === "Meadow").map(({ name }) => name), sky = this.rig.state;
+    return unrealProject({
+      title, files, placements, land, water, meadow: scatterMeadow(names, [spot.x, spot.z], green, (x, z) => this.ground(x, z)),
+      sun: { way: [...sky?.lightDirection ?? [0.4, 0.8, 0.3]], night: sky?.night ?? 0 }, haze: sky?.hazeDensity ?? 0.001, clouds: sky?.cloud ?? 0.3, start: [spot.x, this.walkSurface(spot.x, spot.z), spot.z, spot.yaw + Math.PI / 2],
     });
   }
 
@@ -1521,6 +1596,8 @@ export class SceneView {
 
   /** Somebody or something that isn't in the world, to look at before it is picked. */
   async meet(object: SceneObject): Promise<Stand | null> {
+    // Another car than the ones of this world has its model still to come.
+    if (object.kind === "vehicle") await this.buildings.props.bring(object, this.buildings.old);
     if (object.kind !== "person") return this.disposed ? null : new ThingStand(this.renderer, this.modelAlone({ ...object, position: [0, 0, 0], rotation_y: 0 }));
     const model = await this.crowd.alone(object);
     if (!this.disposed) return new PersonStand(this.renderer, model, object.size[1]);
@@ -1530,15 +1607,19 @@ export class SceneView {
   }
 
   private pack(title: string, objects: SceneObject[], only: boolean, side: number): Promise<Blob> {
-    const { buildings } = this, bark = this.treeLooks(side);
     const leavers = new Leavers(this.renderer, Math.max(2048, side));
-    return worldPack(title, {
-      objects, creature: (object) => leavers.bring(object), buildings, side, bark, surfaces: this.ownSurfaces(),
-      small: only ? [] : [0, 1, 2].map((level) => buildings.props.scattered(level)), rocks: only ? [] : [...(this.rocks?.copies() ?? []), ...this.wild.sculpted()], wild: only ? [] : this.wild.models(bark, this.woodLooks(side)),
+    return worldPack(title, this.packSource(objects, only, side, leavers)).finally(() => leavers.dispose());
+  }
+
+  private packSource(objects: SceneObject[], only: boolean, side: number, leavers?: Leavers): PackSource {
+    const { buildings } = this, bark = this.treeLooks(side);
+    return {
+      objects, creature: leavers && ((object) => leavers.bring(object)), buildings, side, bark, surfaces: this.ownSurfaces(),
+      small: only ? [] : [0, 1, 2].map((level) => buildings.props.scattered(level)), rocks: only ? [] : [...(this.rocks?.copies() ?? []), ...this.wild.sculpted()], wild: only ? [] : this.wild.models(bark, this.woodLooks(side)), meadow: only || !this.preview ? [] : meadowModels(this.preview),
       height: (x, z) => this.roadHeights?.at(x, z)?.y ?? null,
       picture: async (model) => new Uint8Array(await (await new Promise<Blob>((resolve, reject) =>
         portrait(this.renderer, model).toBlob((blob) => (blob ? resolve(blob) : reject(new Error("The picture could not be made."))), "image/png"))).arrayBuffer()),
-    }).finally(() => leavers.dispose());
+    };
   }
 
   /** A model that came back from another program, next to the one that went out: what got lost on the way, and a look at it. */
@@ -2182,6 +2263,8 @@ export class SceneView {
     this.scene.remove(this.wake.group, this.below.mesh);
     this.below.show(null, null);
     this.rig.dive(null, 0);
+    this.endOfWorld(null);
+    this.ended = false;
     this.sound.stop();
     this.endStage();
     this.crowd.play(null);
@@ -2412,10 +2495,13 @@ export class SceneView {
     }
     this.walk = advance(this.walk, wish.x, wish.z, this.jumpAsked, delta, this.around, this.inTheWay, (x, z, toX, toZ) => this.crowd.passes(x, z, toX, toZ) && (this.fight?.passes(x, z, toX, toZ) ?? true), down);
     this.jumpAsked = false;
-    // Far out in the hills around it the world does end, and says so.
-    const end = this.bounds.size / 2 + (this.land?.shape.beyond?.reach ?? Infinity) - 1, ended = Math.max(Math.abs(this.walk.x), Math.abs(this.walk.z)) > end;
+    // Far out in the hills around it the world does end, in a bank of mist, and says so.
+    const end = this.endOfWorld(this.walk), ended = Math.max(Math.abs(this.walk.x), Math.abs(this.walk.z)) > end;
     if (ended && !this.ended) this.listener?.say?.("The world ends here.", null);
     this.ended = ended;
+    // Whoever keeps walking at a slope hears why it doesn't let them up, once in a while.
+    this.climbs = this.climbs < 0 ? Math.min(0, this.climbs + delta) : tooSteep(this.walk, wish.x, wish.z, this.around) ? this.climbs + delta : 0;
+    if (this.climbs > 0.6) { this.listener?.say?.("It's too steep to climb here.", null); this.climbs = -25; }
     const casts = this.casting();
     if (casts) {
       const turn = Math.atan2(-casts.ahead.x, -casts.ahead.z) - this.walker.rotation.y;
@@ -2713,7 +2799,7 @@ export class SceneView {
     this.groundCover = null;
     const plants = groundKinds(preview).kinds.map(({ theme, preset }) => planting(theme, preset));
     if (!plants.some(Boolean)) return;
-    this.groundCover = this.track(new GroundCover(preview, plants, surface, outside, this.quality, this.foliageWind, this.rig.uniforms.lightDirection, this.trodden.uniforms));
+    this.groundCover = this.track(new GroundCover(preview, plants, surface, outside, (x, z) => this.outsideGround?.(x, z) ?? 0, this.quality, this.foliageWind, this.rig.uniforms.lightDirection, this.trodden.uniforms));
     this.groundCover.group.visible = !preview.terrain_material && !this.tinted;
     this.terrainGroup.add(this.groundCover.group);
   }
@@ -2857,6 +2943,7 @@ export class SceneView {
     else this.wild.empty();
     this.objectGroup.add(this.wild);
     const trees = this.forest.plant(objects, preview, this.outsideHeight, this.wild.growing, (x, z) => (this.outsideBanks?.nearest(x, z)?.off ?? Infinity) < 2);
+    this.woods = null;
     if (trees.size || this.wild.growing.length) this.objectGroup.add(this.forest);
     this.crowd.show(objects, (x, z) => this.walkSurface(x, z));
     this.objectGroup.add(this.crowd.group);
@@ -3184,7 +3271,7 @@ export class SceneView {
     const { position } = this.camera, player = this.walker?.position ?? null;
     const moved = [
       this.land?.update(position),
-      this.forest.update(position),
+      this.forest.update(position, this.wings.opening),
       this.wild.update(position),
       this.rocks?.update(position),
       this.buildings.props.update(position),

@@ -50,7 +50,8 @@ PNG = "data:image/png;base64,"
 # The provider of a world whose land the studio did not make, so it can't make it again either.
 OPENED = "file"
 # What the studio works out or remembers about a world. It goes to studio.json.
-STUDIO_PREVIEW = ("version", "generator", "source", "stats", "assets", "stage_ms", "total_ms", "atmosphere_presets")
+STUDIO_PREVIEW = ("version", "generator", "source", "stats", "assets", "stage_ms", "total_ms", "atmosphere_presets",
+                  "views")
 STUDIO_PROJECT = ("blueprint", "plan", "validation", "engine", "history", "scene_edits", "edit_history",
                   "chat_messages", "asset_library")
 # Where the parts of a world lie in the studio's own scene, as (section, name there): name in the scene.

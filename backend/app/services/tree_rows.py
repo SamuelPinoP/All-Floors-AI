@@ -119,6 +119,10 @@ def stand(place: Place, command: dict[str, Any], at: Point | None, near: Point, 
     return command | turned | {"position": (round(at[0], 2), round(high, 2), round(at[1], 2))}
 
 
+# How much larger or smaller than a grown one a tree without ages of its own is.
+AGED = {"old": 1.3, "young": 0.5, "grown": 1.0}
+
+
 def size_of(species: str, age: str) -> tuple[float, float] | None:
     """How wide and high a tree of this kind and age is, or None for the ones that have no ages."""
     return KINDS[species].size(age) if species in KINDS else None  # type: ignore[arg-type]
