@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { barkGrain, exportGrowing, growingShape, type Growing, type GrownShapes, type TreeLooks } from "../forest";
+import { barkGrain, exportGrowing, growingShape, isLow, type Growing, type GrownShapes, type TreeLooks } from "../forest";
 import { drawPictures, pictureMaps, type SurfacePictures } from "../surfacePictures";
 import type { BarkKind, TreeDetail } from "../treeShapes";
 import { RIBS, wildShape } from "./shapes";
@@ -172,12 +172,13 @@ export class WildModels {
     };
   }
 
-  /** A bush, which the forest draws. */
+  /** A bush or a young tree, which the forest draws. */
   bush(bush: Growing): WildModel {
+    const name = isLow(bush.kind) ? "Bush" : "Young tree";
     return {
-      key: `${bush.kind}-${growingShape(bush)}`, name: "Bush", at: bush.at, turn: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), bush.turn),
+      key: `${bush.kind}-${growingShape(bush)}`, name, at: bush.at, turn: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), bush.turn),
       scale: new THREE.Vector3(bush.width, bush.height, bush.width), solid: false,
-      parts: (detail) => (exportGrowing([{ ...bush, name: "Bush" }], this.looks, detail, this.grown)[0].children as THREE.Mesh[]).slice(),
+      parts: (detail) => (exportGrowing([{ ...bush, name }], this.looks, detail, this.grown)[0].children as THREE.Mesh[]).slice(),
     };
   }
 }

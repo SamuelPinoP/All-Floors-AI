@@ -47,6 +47,7 @@ Everyday changes happen at once, and the local AI isn't asked:
 
 - `Add three benches by the road.` `Add a small red car here.` `Put a car and two crates in front of the house.`
 - `Add an old oak by the lake and a row of birches.` `Plant a row of ten poplars along the road.` `Add an orchard.` `Add three young willows here.`
+- `Add a red car.` `Add a van by the house.` `Turn the car into an off-roader.` `Give the oak another shape.`
 - `Make it bigger.` `Make the house twice as tall.` `Make the bench 3 m wide.` `Make all the cars blue.`
 - `Move it 10 meters north.` `Move the bench a bit to the left.` `Move the car to the lake.` `Turn it around.`
 - `Delete the bench.` `Remove all the trees.` `Undo that.`
@@ -61,6 +62,8 @@ Ask for a house and it stands there at once, with or without the local AI:
 - `Add a small red wooden cabin.` or `Make a bigger house.`
 
 **Conversation > See the designs** shows it beside three others that differ in shape, walls and roof. **Pick** puts another one in its place, and one **Ctrl Z** brings the first one back. **More like this** and **Others** make four more. Select a house to change it by hand: under **Building**, **Mood** makes it friendly or scary, and **In the front room** sets what waits there: a treasure chest, a glowing crystal, a telescope, a gramophone or an old book. Press **E** beside it in Play.
+
+**A tree or a car** stands at once too, and **Conversation > See the designs** has three others: other kinds of tree, or an old, a young and an autumn one of the kind you named, and for a car a sedan, a small car, an off-roader, a sports car or a van. **Pick** puts another one in its place. By hand, select a tree and change its **Age** and **Shape**, or a car and change its **Kind**.
 
 Walls work the same way, as long, high and thick as you like:
 
@@ -148,6 +151,8 @@ When a world opens, a bar says what it still waits for, such as textures and sha
 The first time a world opens, a small card shows how to get around. **Settings > Shortcuts** brings it back.
 
 The ball at the top right turns with the view. Drag it to turn the view, or click an axis to look along it: at what is selected, or at the whole world. The first button under it frames the world. The last one draws the world as clay, as colors without light, or as a wireframe while you build; Play and exports always use the finished look.
+
+**Views**, the eye under the ball, keeps places to look from: type a name, press **Keep this view**, and click the name later to fly back. A name that is taken already gets the view you see now. Views are saved with the world, and Ctrl+K finds them too. The clearing comes with six.
 
 ## Build a big world from floors
 
@@ -279,6 +284,10 @@ There are fifty bodies: wolves, big cats, bears, dragons, griffins, spiders, sco
 Change one the same way, whenever you like: `Give the wolves curved horns`, `Make the ogre's axe bigger`, `Turn the wolf into a bear`, `Make them twice as big and faster`. Or choose it and use the lists and sliders under **Creature** and **Look**; each change shows at once.
 
 Ask for something that has no body yet, such as a kraken, and the answer says so, names the two closest, and says how to bring a model of your own instead. They don't look as good as the ones in a large studio's game yet.
+
+**Trees, grass and flowers** go into **Game-ready models** too. Each tree has three levels of detail, a picture of itself for far away and a trunk to bump into. Grass comes in three sorts and flowers in their colours, as bunches to scatter with your program's foliage tools. The `Wind` folder in the ZIP says how to make them move in Unreal, Unity and Godot, with the weights that the models carry.
+
+**Unreal project** in the export window is a whole project for Unreal Engine 5.4 or newer. Unpack it and open the `.uproject` file: the first time, it brings in the models, puts everything in its place, adds Unreal's own sun, sky, clouds, mist and grass, and saves the level. It does that once, so what you change there stays. People, animals, monsters, wind, waves and sounds don't come along yet, and the land is a mesh, not a landscape to sculpt. This one is new and nobody has opened it in Unreal yet: `World/what-happened.txt` in the project says what worked and what didn't.
 
 An animal or a monster leaves the studio ready for a game: a GLB with its skeleton, its skin as pictures and a clip for every movement, which are Stand, Walk, Run, Wait, Roar, each of its attacks, Hit, Sleep and Fall, and Hover, Fly and the attacks in the air for one with wings. Its hair goes along as eight layers around the body, which every program can show. Right-click one, choose **Look at the model** and pick a **Movement** to see it as the file has it. It faces the same way in every clip and stays in its place, so your game moves it; the file says how fast each walk goes. Take it with **Save for a game**, with the world as GLB or a Godot project, or with **Game-ready models**. In a world with more than six creatures the world's own file gives each one only Stand and Walk and smaller pictures, so that it stays small enough to open.
 

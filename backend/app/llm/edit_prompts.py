@@ -218,8 +218,10 @@ def edit_response_schema() -> dict[str, Any]:
         if key in choices:
             choices[key] = [item for item in choices[key] if item.get("$ref") != "#/$defs/SetParts"]
     # Nor does it see what only a picked design fills in.
-    for part in ("parts", "glow"):
+    for part in ("parts", "glow", "shape", "car"):
         definitions.get("AddObject", {}).get("properties", {}).pop(part, None)
+    for part in ("shape", "car"):
+        definitions.get("UpdateObject", {}).get("properties", {}).pop(part, None)
     # One that the studio has a body for.
     definitions.get("CreatureLook", {}).get("properties", {})["kind"] = {"enum": list(CREATURES)}
     return inline_schema(schema, definitions)

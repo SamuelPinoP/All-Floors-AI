@@ -1,4 +1,4 @@
-import type { Preview, Project, ProjectSummary } from "../types";
+import type { Preview, Project, ProjectSummary, SavedView } from "../types";
 import type { Side } from "../viewport/SceneView";
 import type { Findable } from "./find";
 import { DETAILS_TABS, type DetailsTab, type Tool } from "./panels";
@@ -22,6 +22,7 @@ export interface Studio {
   tool: (tool: Tool) => void;
   details: (tab: DetailsTab) => void;
   look: (side: Side | "first" | "world") => void;
+  showView: (view: SavedView) => void;
   sky: (settings: (typeof SKIES)[number]["settings"]) => void;
   add: (item: Addable) => void;
   pick: (id: string) => void;
@@ -64,6 +65,7 @@ export function findables(studio: Studio): Findable[] {
     { name: "Look from the back", kind: "View", words: "camera behind", run: () => studio.look("back") },
     { name: "Look from the left", kind: "View", words: "camera side", run: () => studio.look("left") },
     { name: "Look from the right", kind: "View", words: "camera side", run: () => studio.look("right") },
+    ...(preview.views ?? []).map((view) => ({ name: view.name, kind: "View", words: "camera look kept saved", run: () => studio.showView(view) })),
     studio.hidden > 0 && { name: "Show what is hidden", kind: "View", words: "unhide all", run: studio.showAll },
     ...(busy ? [] : SKIES.map(({ label, settings }) => ({ name: label, kind: "Sky", words: "light time weather look", run: () => studio.sky(settings) }))),
     ...DETAILS_TABS.map((tab) => ({ name: tab === "ai" ? "AI" : name(tab), kind: "Details", words: DETAILS[tab], run: () => studio.details(tab) })),

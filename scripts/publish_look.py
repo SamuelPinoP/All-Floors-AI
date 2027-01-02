@@ -65,6 +65,8 @@ def read_pictures(folder: Path) -> dict[str, dict]:
 def title(name: str) -> str:
     if name.startswith("screen-"):
         return name.removeprefix("screen-").replace("-", " ").capitalize() + " screen"
+    if name.startswith("clearing-"):
+        return "The clearing: " + name.removeprefix("clearing-").replace("-", " ")
     world, _, view = name.rpartition("-")
     return f"{world.capitalize()}, {'playing' if view == 'play' else 'after generating'}"
 

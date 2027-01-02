@@ -2,8 +2,8 @@
 
 It opens the real studio in headless Chromium, builds the six worlds of the
 quality audit (portfolio/audit) with the deterministic planner (NOT AI), and
-takes each one after generating and after pressing Play world, plus the main
-screens. With --before, it compares every picture with the one of the same name
+takes each one after generating and after pressing Play world, the clearing from
+each of the views that it keeps, and the main screens. With --before, it compares every picture with the one of the same name
 in that folder and says how much of it changed.
 
 CI runs it on main, and on a pull request that gets the label `pictures`, and
@@ -30,6 +30,10 @@ from pathlib import Path
 import httpx
 from e2e_test import HOLD_FRAMES, ROOT, running_app
 from playwright.sync_api import Browser, Page, sync_playwright
+
+sys.path.insert(0, str(ROOT / "backend"))
+
+from app.clearing import VIEWS as CLEARING_VIEWS
 
 WORLDS = {
     "coastal": "Create a 600m modern coastal city at sunset with 12 residential buildings, a river, roads, "
@@ -112,10 +116,12 @@ class Camera:
         self.notes.append(f"{time.perf_counter() - self.started:.0f} s: {text}")
 
     @contextmanager
-    def studio(self, size: dict[str, int], prompt: str | None) -> Iterator[Page]:
-        """A fresh page of the studio, on a new world when there is a prompt, else on the home screen."""
+    def studio(self, size: dict[str, int], prompt: str | None, sample: str | None = None) -> Iterator[Page]:
+        """A fresh page of the studio: on a new world when there is a prompt, on a ready made one, or at home."""
         self.notes, self.started = [], time.perf_counter()
-        project = httpx.post(f"{self.base}/api/projects", json={"name": "Look"}, timeout=10).json()
+        made = {"url": f"{self.base}/api/samples/{sample}"} if sample else {
+            "url": f"{self.base}/api/projects", "json": {"name": "Look"}}
+        project = httpx.post(**made, timeout=60).json()
         if prompt:
             httpx.post(f"{self.base}/api/projects/{project['id']}/blueprint", json={"prompt": prompt},
                        timeout=120).raise_for_status()
@@ -129,9 +135,9 @@ class Camera:
             page.set_default_timeout(SLOW_MS)
             page.on("pageerror", lambda error: self.note(f"page error: {error}"))
             page.on("console", lambda message: message.type == "error" and self.note(f"console: {message.text}"))
-            page.goto(f"{self.base}/#/world/{project['id']}" if prompt else self.base)
+            page.goto(f"{self.base}/#/world/{project['id']}" if prompt or sample else self.base)
             self.until(page, "document.querySelector('main textarea') !== null", "the studio is there")
-            if prompt:
+            if prompt or sample:
                 self.until(page, "document.querySelector('.viewport[data-drawn=true]') !== null", "the world is drawn")
             page.wait_for_timeout(2000)
             yield page
@@ -181,6 +187,22 @@ def world(camera: Camera, name: str) -> None:
         camera.shot(page, f"{name}-edit")
         camera.play(page)
         camera.shot(page, f"{name}-play")
+
+
+def shot_name(view: str) -> str:
+    return "clearing-" + view.lower().replace(" ", "-")
+
+
+def clearing(camera: Camera) -> None:
+    """The same six pictures each time: the views are kept in the world itself, and its grass stands still."""
+    with camera.studio(WORLD_SIZE, None, sample="clearing") as page:
+        page.add_style_tag(content=ONLY_THE_WORLD)
+        for view in CLEARING_VIEWS:
+            camera.press(page, "Views you keep")
+            camera.press(page, view)
+            camera.press(page, "Views you keep")
+            page.wait_for_timeout(4000)  # Plants grow in around a place that the camera just came to.
+            camera.shot(page, shot_name(view))
 
 
 def studio(camera: Camera) -> None:
@@ -244,6 +266,7 @@ def phone(camera: Camera) -> None:
 
 SHOTS: dict[str, tuple[tuple[str, ...], Callable[[Camera], None]]] = {
     **{name: ((f"{name}-edit", f"{name}-play"), lambda camera, name=name: world(camera, name)) for name in WORLDS},
+    "clearing": (tuple(shot_name(view) for view in CLEARING_VIEWS), clearing),
     "studio": (("screen-studio", "screen-objects", "screen-selected", "screen-building", "screen-menu",
                 "screen-answer", "screen-add", "screen-settings", "screen-finder"), studio),
     "play": (("screen-play",), play),
@@ -252,7 +275,7 @@ SHOTS: dict[str, tuple[tuple[str, ...], Callable[[Camera], None]]] = {
 }
 # In this order each of three parts takes about 16 minutes: the studio's own screens take as long as four worlds.
 SHOTS = {name: SHOTS[name] for name in (
-    "canyon", "alpine", "studio", "neon", "village", "phone", "coastal", "play", "new-world", "island")}
+    "canyon", "alpine", "studio", "neon", "village", "phone", "coastal", "play", "new-world", "island", "clearing")}
 
 
 def compare(page: Page, before: Path, after: Path) -> float:

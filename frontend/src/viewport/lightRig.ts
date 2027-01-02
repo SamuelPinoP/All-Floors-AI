@@ -106,7 +106,16 @@ export class LightRig {
     if (!state || !(fog instanceof THREE.FogExp2)) return;
     const [r, g, b] = sunk?.colour ?? state.haze;
     fog.color.setRGB(r, g, b);
-    fog.density = sunk ? sunk.density : this.clear ? 0 : state.hazeDensity;
+    fog.density = sunk ? sunk.density : (this.clear ? 0 : state.hazeDensity) + this.closing * 0.05;
+  }
+
+  private closing = 0;
+
+  /** The haze closes in, up to 1, where there is no mist in the air to do it. */
+  closeIn(amount: number) {
+    if (amount === this.closing) return;
+    this.closing = amount;
+    this.haze();
   }
 
   /** `gradual` is for a moving sun: its reflections are redrawn at most twice a second. */

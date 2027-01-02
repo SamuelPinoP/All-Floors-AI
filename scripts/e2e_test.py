@@ -465,6 +465,16 @@ def home_screen(studio: Studio) -> str:
     place = httpx.get(f"{studio.base}/api/projects/{page.url.rsplit('/', 1)[1]}", timeout=10).json()
     assert {"Old tree", "Cottage", "Bench"} <= {item["label"] for item in place["preview"]["objects"]}, "another world opened"
     studio.shot("the-clearing")
+
+    # It comes with places to look from, and keeps the ones that people add.
+    page.get_by_role("button", name="Views you keep").click()
+    views = page.get_by_role("dialog", name="Views")
+    views.get_by_role("button", name="The old tree", exact=True).click()
+    views.get_by_role("textbox", name="Name", exact=True).fill("From the bench")
+    with page.expect_response(lambda response: response.url.endswith("/edits")):
+        views.get_by_role("button", name="Keep this view").click()
+    expect(views.get_by_role("button", name="From the bench", exact=True)).to_be_visible(timeout=WAIT_MS)
+    page.keyboard.press("Escape")
     page.go_back()
     page.get_by_role("heading", name="What do you want to build?").wait_for(timeout=WAIT_MS)
 

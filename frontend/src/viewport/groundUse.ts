@@ -1,4 +1,4 @@
-import type { Preview } from "../types";
+import type { Preview, SceneObject } from "../types";
 import { legs } from "../lib/people";
 import { shapeOf } from "./ground/shape";
 import type { Rock } from "./scenery/rockPlaces";
@@ -10,6 +10,39 @@ import type { Rock } from "./scenery/rockPlaces";
  */
 /** Metres on both sides of a river's edge that the ground use map tells apart. */
 export const BANK_REACH = 8;
+
+/** Whose leaves lie on the ground. The shaders know them by these numbers (meadow/forestFloor.ts). */
+export const LITTER = { broadleaf: 1, oak: 2, birch: 3, willow: 4, poplar: 5, apple: 6, pine: 7, palm: 8, dead: 8 } as const;
+type Litter = keyof typeof LITTER;
+/** How far from a trunk the map still tells how far it is, in metres. */
+export const TRUNK_REACH = 4;
+const litterOf = ({ kind, species, asset, foliage }: SceneObject): Litter | null => {
+  if (kind !== "tree" || foliage && ["grass", "moss", "shrub"].includes(foliage.species)) return null;
+  const name = (asset?.archetype ?? foliage?.species ?? species ?? "").replace(/_tree$/, "");
+  return name in LITTER ? name as Litter : "broadleaf";
+};
+
+/** What falls where, two numbers a spot: whose leaves (times 16), and how near a trunk is, from 255 at it down to 0 at TRUNK_REACH. Away from all trees it's the leaves of the commonest one. */
+export function fallenUnder({ objects, terrain }: Pick<Preview, "objects" | "terrain">, size = 1024): Uint8Array {
+  const metres = terrain.size_m, cell = metres / size, data = new Uint8Array(size * size * 2), nearest = new Float32Array(size * size).fill(Infinity);
+  const trees = objects.flatMap((object) => { const litter = litterOf(object); return litter ? [{ x: object.position[0], z: object.position[2], reach: Math.max(1.4, object.size[0] * 0.62) * 1.5, trunk: Math.min(1.1, Math.max(0.15, object.size[0] * 0.05)), code: LITTER[litter] }] : []; });
+  const count = new Map<number, number>();
+  for (const { code } of trees) count.set(code, (count.get(code) ?? 0) + 1);
+  const common = [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 1;
+  for (let i = 0; i < data.length; i += 2) data[i] = common * 16;
+  for (const { x, z, reach, trunk, code } of trees) {
+    const at = (value: number) => Math.min(size - 1, Math.max(0, Math.floor((value / metres + 0.5) * size)));
+    for (let iz = at(z - reach); iz <= at(z + reach); iz++) for (let ix = at(x - reach); ix <= at(x + reach); ix++) {
+      const away = Math.hypot((ix + 0.5) * cell - metres / 2 - x, (iz + 0.5) * cell - metres / 2 - z), i = iz * size + ix;
+      // Next to its trunk a small tree's leaves count as much as those of a large one that reaches over it.
+      if (away > reach || away / reach >= nearest[i]) continue;
+      nearest[i] = away / reach;
+      data[i * 2] = code * 16;
+      data[i * 2 + 1] = Math.max(data[i * 2 + 1], Math.round(255 * Math.max(0, 1 - Math.max(0, away - trunk) / TRUNK_REACH)));
+    }
+  }
+  return data;
+}
 
 export function groundUse(preview: Pick<Preview, "objects" | "roads" | "terrain"> & Partial<Pick<Preview, "rivers" | "paths" | "water_features">>, size = 512, rocks: Rock[] = []): Uint8Array {
   const metres = preview.terrain.size_m, cell = metres / (size - 1);

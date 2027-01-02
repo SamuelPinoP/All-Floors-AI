@@ -85,7 +85,7 @@ Acceptance criteria and delivered evidence:
 
 ## Milestone 4 onward
 
-Each epic states its own acceptance criteria, so this file doesn't copy them and the two can't drift (#43). Unreal and Unity adapters and image and video generation remain unassigned pending the decision in [#57](https://github.com/SamuelPinoP/All-Floors-AI/issues/57).
+Each epic states its own acceptance criteria, so this file doesn't copy them and the two can't drift (#43). The Unreal project is [#474](https://github.com/SamuelPinoP/All-Floors-AI/issues/474). A Unity adapter and image and video generation remain unassigned pending the decision in [#57](https://github.com/SamuelPinoP/All-Floors-AI/issues/57).
 
 ## Risks and mitigations
 

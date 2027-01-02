@@ -223,6 +223,8 @@ def describe(
             parts.append("changed the sea" if change.get("ocean") else "took the ocean away")
         elif kind in {"upsert_water", "remove_water"}:
             parts.append("changed the water")
+        elif kind == "set_views":
+            parts.append("kept a view" if change.get("added") else "changed the views")
         elif kind in {"set_atmosphere", "apply_atmosphere_preset"}:
             parts.append("changed the sky")
         elif kind == "set_spell":

@@ -31,7 +31,7 @@ PHYSICS = ("physics.js", "PHYSICS LICENSE.txt")
 # The window around a game that is a Windows app (packaging/windows/game). Only the installed studio has it.
 WINDOWS = ("WebView2Loader.dll", "WebView2 LICENSE.txt", "WebView2 notice.txt")
 # What the studio knows about a world and a player never sees.
-STUDIO_ONLY = {"stats", "stage_ms", "total_ms", "assets", "atmosphere_presets", "generator", "source"}
+STUDIO_ONLY = {"stats", "stage_ms", "total_ms", "assets", "atmosphere_presets", "generator", "source", "views"}
 STUDIO_ONLY_TERRAIN = {"engine", "erosion", "hydrology"}
 STUDIO_ONLY_OBJECT = {"detail", "library_asset_id", "group_id", "group_name"}
 # One grey pixel, for a world the studio has not taken a picture of yet.

@@ -12,7 +12,7 @@ export const SPRIG = 0, BOUGH = 2;
 /** Different pictures of each. */
 export const LOOKS = 2;
 /** Colours are stored at half their strength, so that a leaf in the sun can be brighter than its tree's own colour. */
-const LIGHT = 2;
+export const LIGHT = 2;
 const STILL = new THREE.Vector3();
 
 /** Where a cell's picture lies, from its lower left corner. */
