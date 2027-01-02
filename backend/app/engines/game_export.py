@@ -150,12 +150,17 @@ def sounds_in(preview: dict[str, Any], folder: Path) -> list[str]:
     casts = preview.get("spells") or any(
         attack["how"] == "cast" for foe in foes for attack in foe.get("attacks") or [])
     # Rocks and a ghost ship sound like the steps and blows of a golem.
-    heavy = any(part.get("element") in ("stone", "ghost") for spell in preview.get("spells") or []
-                for part in (spell, *(spell.get("more") or [])))
+    parts = [part for spell in preview.get("spells") or [] for part in (spell, *(spell.get("more") or []))]
+    does = [effect for part in parts for effect in part.get("does") or []]
+    # So does somebody who comes, or goes somewhere, in a rush of air.
+    heavy = any(part.get("element") in ("stone", "ghost") for part in parts) or any(
+        effect["what"] in ("push", "pull", "summon", "jump") for effect in does)
+    helpers = [effect["helper"] for effect in does if effect.get("helper")]
     # Every kind of creature has a voice of its own.
-    voices = {foe.get("voice") for foe in foes}
+    voices = {one.get("voice") for one in (*foes, *helpers)}
     silent = tuple(f"{voice}-" for voice in get_args(Voice) if voice not in voices | {"stone", "glass", "none"})
-    shoots = any(attack.get("thrown") == "arrow" for foe in foes for attack in foe.get("attacks") or [])
+    shoots = any(attack.get("thrown") == "arrow" for foe in foes for attack in foe.get("attacks") or []) or any(
+        helper.get("fights") == "arrows" for helper in helpers)
     needless = silent + (() if shoots else ("arrow-",)) + (() if casts else ("ice-", "fire-", "bolt-"))
     needless += () if foes or heavy else ("golem-",)
     piece, unheard = (preview.get("music") or {}).get("piece"), left_out(preview.get("sound") or {})

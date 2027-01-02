@@ -10,9 +10,10 @@ import re
 import uuid
 from typing import Any, Literal, NamedTuple
 
-from pydantic import Field, ValidationError, field_validator, model_validator
+from pydantic import Field, ValidationError, field_validator, model_serializer, model_validator
 
 from app.services.parts import Element, Moves, Name, PartModel
+from app.services.spell_helpers import STAYS, Helper, called, whole
 
 MAX_SPELLS = 10
 # How many things one press may send out.
@@ -101,20 +102,50 @@ PLAIN = SpellLook().model_dump()
 
 
 # What an effect can do to the player. The others need somebody that the fight moves.
-FOR_YOU = ("damage", "push", "heal", "shield")
+FOR_YOU = ("damage", "push", "heal", "shield", "summon", "jump")
+# What only the player can do: somebody comes to their side, or they go where the spell lands.
+ONLY_YOU = ("summon", "jump")
+# How far a spell takes the player at most, in metres, when nobody says it.
+JUMPS = 15.0
 
 
 class Effect(PartModel):
     """One thing that a part of a spell does, and to whom (#430). `engine/fight.ts` carries it out."""
 
     what: Literal["damage", "slow", "freeze", "burn", "stop", "blind", "push", "pull", "sleep", "heal",
-                  "shield"]
+                  "shield", "summon", "jump"]
     whom: Literal["enemies", "allies", "you", "everyone"] = "enemies"
-    # Health for damage, heal and shield, health a second for burn, metres a second for push and pull, and a share
-    # from 0 to 1 for slow. A field does as much every second to whoever stands in it.
+    # Health for damage, heal and shield, health a second for burn, metres a second for push and pull, a share from 0
+    # to 1 for slow, the health of whoever is called, and metres for a jump. A field does as much every second to
+    # whoever stands in it.
     much: float = Field(default=10, ge=0, le=10_000, allow_inf_nan=False)
     # Seconds it goes on. 0 is as long as usual.
     lasts: float = Field(default=0, ge=0, le=120, allow_inf_nan=False)
+    # Who comes, for a spell that calls somebody.
+    helper: Helper | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _yours(cls, given: Any) -> Any:
+        """Somebody is called to your side and nobody else's, whatever was said."""
+        if isinstance(given, dict) and given.get("what") in ONLY_YOU:
+            return {"much": 0, **given, "whom": "you"}
+        return given
+
+    @model_serializer(mode="wrap")
+    def _saved(self, plain: Any) -> dict[str, Any]:
+        """Without a helper where there is none, as in worlds from before spells could call one."""
+        return {name: value for name, value in plain(self).items() if name != "helper" or value is not None}
+
+    def complete(self) -> dict[str, Any]:
+        """Everything about it, with who comes."""
+        if self.what == "jump":
+            return {**self.model_dump(exclude={"helper"}), "much": min(100.0, self.much or JUMPS), "lasts": 0.0}
+        if self.what != "summon":
+            return self.model_dump(exclude={"helper"})
+        helper, health = whole(self.helper)
+        return {"what": "summon", "whom": "you", "much": self.much or health, "lasts": self.lasts or STAYS,
+                "helper": helper}
 
     @model_validator(mode="after")
     def _fits(self) -> Effect:
@@ -184,6 +215,15 @@ def usual_damage(count: int) -> float:
     return max(0.5, round(120 / count * 2) / 2)
 
 
+def _usual_name(ask: Spell) -> str:
+    """What a spell is called until somebody names it: what it is, or who it calls when it does nothing else."""
+    does = ask.does or []
+    if does and all(effect.what in ONLY_YOU for effect in does):
+        calls = next((effect for effect in does if effect.what == "summon"), None)
+        return f"Call {called(whole(calls.helper)[0])}"[:60] if calls else "Leap"
+    return USUAL[ask.element].name
+
+
 def complete(ask: Spell, spells: list[dict[str, Any]]) -> dict[str, Any]:
     """A spell with everything it needs, next to the ones a world has already."""
     old = next((spell for spell in spells if spell["id"] == ask.id), None) if ask.id else None
@@ -193,7 +233,7 @@ def complete(ask: Spell, spells: list[dict[str, Any]]) -> dict[str, Any]:
         raise ValueError("Every key that a spell can use is taken. Remove a spell first.")
     more = [complete_part(part, None) for part in ask.more] if ask.more is not None else (old or {}).get("more")
     return {
-        "id": ask.id or f"spell_{uuid.uuid4().hex[:10]}", "name": ask.name or USUAL[ask.element].name, "key": key,
+        "id": ask.id or f"spell_{uuid.uuid4().hex[:10]}", "name": ask.name or _usual_name(ask), "key": key,
         "aim": ask.aim, "reach": ask.reach, "cooldown": ask.cooldown, **complete_part(ask, old),
         **({"more": more} if more else {}),
     }
@@ -220,7 +260,11 @@ def complete_part(ask: SpellPart, old: dict[str, Any] | None) -> dict[str, Any]:
     look = ask.look.model_dump() if ask.look else was.get("look")
     if look and look != PLAIN:
         made["look"] = {**look, "color": look["color"].lower()} if look["color"] else look
-    if does := [effect.model_dump() for effect in ask.does] if ask.does is not None else was.get("does"):
+    does = [effect.complete() for effect in ask.does] if ask.does is not None else was.get("does")
+    if does and ask.element == "dark":
+        # Glass goes on for a long way, so there is no one place where somebody could come or go.
+        does = [effect for effect in does if effect["what"] not in ONLY_YOU]
+    if does:
         made["does"] = does
     if ask.after:
         made["after"] = ask.after

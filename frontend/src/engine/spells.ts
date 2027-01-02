@@ -1,13 +1,33 @@
 import type { FieldShape } from "./fields";
+import type { FoeVoice } from "./parts";
 
 /** One thing that a part of a spell does, and to whom. `Effect` in `backend/app/services/spells.py` checks it. */
 export interface Effect {
-  what: "damage" | "slow" | "freeze" | "burn" | "stop" | "blind" | "push" | "pull" | "sleep" | "heal" | "shield";
+  what: "damage" | "slow" | "freeze" | "burn" | "stop" | "blind" | "push" | "pull" | "sleep" | "heal" | "shield" | "summon" | "jump";
   whom: "enemies" | "allies" | "you" | "everyone";
-  /** Health for damage, heal and shield, health a second for burn, metres a second for push and pull, and a share for slow. A field does as much every second. */
+  /** Health for damage, heal and shield, health a second for burn, metres a second for push and pull, a share for slow, and metres for a jump. A field does as much every second. */
   much: number;
   /** Seconds it goes on, or 0 for as long as usual. */
   lasts: number;
+  /** Who comes, for a spell that calls somebody. `much` is their health and `lasts` how long they stay. */
+  helper?: Helper | null;
+}
+/** Somebody that a spell calls to the player's side: a creature like one in the world, and how it fights. */
+export interface Helper {
+  label: string;
+  /** What it looks like, by the names of a creature's recipe. What its kind has isn't listed. */
+  look: { kind: string; belly: string; marks: string; iris: string } & Record<string, unknown>;
+  /** What its back is coloured in. */
+  color: string;
+  size: V3;
+  count: number;
+  /** What a blow takes, and metres a second. */
+  strength: number;
+  speed: number;
+  moves: "walk" | "crawl" | "float" | "fly";
+  voice: FoeVoice;
+  /** How it goes for an enemy: it runs up to it, shoots arrows, or casts from where it stands. */
+  fights: "close" | "arrows" | "ice" | "fire" | "lightning" | "stone";
 }
 /** One thing that a spell sends out: shards, balls, bolts, a field or a ship. */
 export interface SpellPart {

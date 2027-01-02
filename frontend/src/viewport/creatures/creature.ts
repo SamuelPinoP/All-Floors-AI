@@ -44,6 +44,8 @@ export class Creature {
   /** How far it has come, and how its soft body still swings. */
   private came = 0;
   private jelly = { at: new THREE.Vector3(), speed: new THREE.Vector3(), tall: 0, rate: 0 };
+  /** How much of it is there, for one that a spell calls. */
+  grown = 1;
   /** What came down in this frame. */
   thuds: Thud[] = [];
 
@@ -114,6 +116,7 @@ export class Creature {
     for (const { look: other } of this.coats.slice(1)) { other.ice.value.copy(look.ice.value); other.fire.value.copy(look.fire.value); }
     group.position.set(foe.x, foe.y, foe.z);
     group.rotation.set(0, foe.turn, 0);
+    group.scale.setScalar(scale * Math.max(0.001, this.grown));
     if (foe.beaten) return this.fall(delta, ground);
     // A hit bends it over like a spring that swings back.
     this.leaning.x += foe.shaken.x * 2.6; this.leaning.y += foe.shaken.z * 2.6;

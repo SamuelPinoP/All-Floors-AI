@@ -269,7 +269,7 @@ def _creature(text: str) -> Recipe | None:
         return None
     made = Recipe(creature=one.kind, called=one.name, count=_count(found["how_many"] or "", one.many))
     words = _WHERE.sub("", f"{before.strip()} | {after.strip()}")
-    _described(made, words, KINDS[one.kind].form)
+    described(made, words, KINDS[one.kind].form)
     if re.fullmatch(r"(?:king|queen|lord|boss)", before.strip(), re.I):
         made.size = made.size or 1.5
     return made
@@ -283,7 +283,7 @@ _PLAIN = re.compile(
 )
 
 
-def _described(made: Recipe, words: str, form: str) -> None:
+def described(made: Recipe, words: str, form: str) -> None:
     """Takes everything that some words say about an enemy into its recipe: size, looks, and how it fights."""
     front, _, back = words.partition("|")
     words = _look_size(made, f"{front} | {back}")
@@ -340,7 +340,7 @@ def read(message: str) -> Recipe | None:
     armed = re.search(
         r"\b(?:swords?|axes?|shields?|armou?r|hammers?|clubs?|spears?|archers?|staffs?|daggers?)\b", words, re.I
     )
-    _described(made, words if "|" in words else f"{words} |", "biped" if armed else "beast")
+    described(made, words if "|" in words else f"{words} |", "biped" if armed else "beast")
     if found["name"].casefold() == "boss" and not (made.size or made.tall):
         made.size = 1.7
     if made.body:

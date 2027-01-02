@@ -1,6 +1,6 @@
 import type { GameWorld, Live, PlayerState } from "./gameWorld";
 import { fallen, stands, within, type Field } from "./fields";
-import { Ally, GETS_UP, HIT, MINDS, STRAYS } from "./allies";
+import { AFAR, Ally, bodyOf, COMES, GETS_UP, GOES, MINDS, SEES, STRAYS } from "./allies";
 import type { FoeAttack } from "./parts";
 import { ATTACKS, FROM, RESTS, Foe } from "./foes";
 import { Puppet } from "./puppet";
@@ -37,14 +37,20 @@ export interface Cast {
   ended: boolean;
   /** An enemy casts this one. Each of its bolts goes where somebody was when it left, so they can step aside. */
   by?: { foe: Foe; to: V3[] };
+  /** Somebody at the player's side casts this one. */
+  from?: Ally;
 }
 
-/** A stone that an enemy threw. */
-export interface Stone { from: V3; to: V3; at: V3; age: number; lasts: number; size: number; seed: number; by: Foe; landed: boolean; arrow?: boolean }
+/** A stone that an enemy threw, or an arrow that somebody shot. */
+export interface Stone { from: V3; to: V3; at: V3; age: number; lasts: number; size: number; seed: number; by: Foe | Ally; landed: boolean; arrow?: boolean }
 
 /** What happened in the last step, for whoever draws it or makes it sound. */
 export type Happening =
   | { what: "cast" | "end"; cast: Cast }
+  /** Somebody a spell called is here, or goes again. */
+  | { what: "comes" | "goes"; ally: Ally }
+  /** A spell took the player from one place to another. */
+  | { what: "jumps"; from: V3; to: V3; spell: Spell }
   | { what: "forms" | "leaves" | "lands"; cast: Cast; bolt: Bolt }
   | { what: "notices" | "swings" | "slams" | "freezes" | "thaws" | "burns" | "stuns" | "blinds" | "sees" | "falls"; foe: Foe }
   | { what: "strikes" | "hits" | "sinks" | "rises"; ally: Ally }
@@ -152,6 +158,7 @@ export class Fight {
     this.darken(dt);
     for (const { live, foe } of this.foes) if (live.shown) this.live(foe, live, dt);
     for (const ally of this.allies) this.help(ally, dt);
+    for (let i = this.allies.length - 1; i >= 0; i--) if (this.allies[i].gone > GOES) { this.walks.delete(this.allies[i]); this.after.delete(this.allies[i]); this.allies.splice(i, 1); }
     this.hail(dt);
     for (const { live, foe } of this.foes) if (live.shown && foe.stiff) live.carry([foe.x, foe.y, foe.z], foe.turn, this.puppet(foe).step(dt));
     this.aim(look);
@@ -282,11 +289,12 @@ export class Fight {
 
   private fly(cast: Cast, dt: number) {
     const { spell, bolts, target } = cast, early = cast.time < 0;
-    cast.time += dt;
+    // Nobody waits long to be somewhere else.
+    cast.time += early || !spell.does?.some(({ what }) => what === "jump") ? dt : dt * 2;
     if (cast.time < 0) return;
     if (early) this.begin(cast, this.happened);
     if (target) cast.goal = [target.x, target.y, target.z];
-    const { by } = cast, caster: Caster = by?.foe.mouth ? { x: by.foe.x + Math.sin(by.foe.turn) * by.foe.mouth, y: by.foe.y + by.foe.tall * 0.82 - HANDS, z: by.foe.z + Math.cos(by.foe.turn) * by.foe.mouth, ahead: cast.ahead, apart: 0.35 } : by ? { x: by.foe.x, y: by.foe.y + (by.foe.tall - 1.75) * 0.6, z: by.foe.z, ahead: cast.ahead } : { x: this.at.x, y: this.at.y, z: this.at.z, ahead: cast.ahead };
+    const { by } = cast, own = by?.foe ?? cast.from, caster: Caster = own?.mouth ? { x: own.x + Math.sin(own.turn) * own.mouth, y: own.y + own.tall * 0.82 - HANDS, z: own.z + Math.cos(own.turn) * own.mouth, ahead: cast.ahead, apart: 0.35 } : own ? { x: own.x, y: own.y + (own.tall - 1.75) * 0.6, z: own.z, ahead: cast.ahead } : { x: this.at.x, y: this.at.y, z: this.at.z, ahead: cast.ahead };
     // What comes down from the sky is for where somebody stood when it began, so they see it in time to walk away.
     if (by && spell.way !== "fall" && bolts.every(({ state }) => state === "waits" || state === "forms")) { const { x, y, z } = this.prey(by.foe); cast.goal = [x, y, z]; }
     for (const bolt of bolts) {
@@ -327,11 +335,67 @@ export class Fight {
       else for (const effect of does) if (effect.whom === "enemies" || effect.whom === "everyone") this.affect(foe, effect, 1, bolt.way, spell);
     }
     // What is meant for the player reaches them wherever they are. What is for everyone has to come down near them.
+    const first = cast.bolts.filter(({ state }) => state === "landed").length === 1;
     for (const effect of does ?? []) {
+      // However many come down, somebody comes once, and the player goes once.
+      if (effect.what === "summon" || effect.what === "jump") { if (first) this[effect.what](cast, effect); continue; }
       if (effect.whom === "allies" || effect.whom === "everyone") for (const ally of this.allies) {
         if (!ally.beaten && (effect.whom === "allies" ? Math.hypot(this.at.x - ally.x, this.at.z - ally.z) < HEARS : Math.hypot(ally.x - x, ally.z - z) < 1.6)) this.affectAlly(ally, effect, 1, bolt.way[0], bolt.way[2]);
       }
       if (effect.whom === "you" || effect.whom === "everyone" && Math.hypot(this.at.x - x, this.at.z - z) < 1.6) this.affectPlayer(effect, 1, bolt.way[0], bolt.way[2]);
+    }
+  }
+
+  /** Calls somebody to the player's side. Whoever the same spell called before goes. */
+  private summon({ spell, goal: [x, , z], target: aimed }: Cast, { much, lasts, helper }: Effect) {
+    if (!helper?.size) return;
+    const target = aimed ?? this.standsAt(x, z);
+    for (const ally of this.allies) if (ally.called?.spell.id === spell.id) this.dismiss(ally);
+    const near = target ? target.wide * 0.5 + 1.6 : 0, back = Math.atan2(this.at.x - x, this.at.z - z), apart = Math.max(helper.size[0], helper.size[2] * 0.6) * 0.75;
+    for (let i = 0; i < helper.count; i++) {
+      // Side by side around the spot, and in front of an enemy that stands on it.
+      const turn = back + (i - (helper.count - 1) / 2) * (target ? 0.9 : Math.PI * 2 / helper.count), away = helper.count > 1 || target ? Math.max(near, apart) : 0;
+      const [sx, sz] = this.roomAt(x + Math.sin(turn) * away, z + Math.cos(turn) * away);
+      const ally = new Ally({ health: much, strength: helper.strength }, bodyOf(helper, `called-${++this.made}`, [sx, this.place.height(sx, sz), sz], target ? Math.atan2(x - sx, z - sz) : back + Math.PI), { helper, spell });
+      ally.left = lasts || 20;
+      this.allies.push(ally);
+      this.happened.push({ what: "comes", ally });
+    }
+  }
+
+  /** Somebody that a spell called goes again. */
+  private dismiss(ally: Ally) {
+    if (ally.gone >= 0) return;
+    ally.gone = 0;
+    this.happened.push({ what: "goes", ally });
+  }
+
+  /** The enemy that stands on a spot, where nobody else can. */
+  private standsAt(x: number, z: number): Foe | null {
+    return this.foes.find(({ live, foe }) => live.shown && !foe.beaten && Math.hypot(foe.x - x, foe.z - z) < foe.wide * 0.5 + 0.4)?.foe ?? null;
+  }
+
+  /** The nearest place to a spot where somebody can stand. */
+  private roomAt(x: number, z: number): Spot {
+    if (this.place.open(x, z)) return [x, z];
+    for (let far = 0.6; far < 6; far += 0.6) for (let i = 0; i < 12; i++) {
+      const turn = i / 12 * Math.PI * 2, nx = x + Math.sin(turn) * far, nz = z + Math.cos(turn) * far;
+      if (this.place.open(nx, nz)) return [nx, nz];
+    }
+    return [this.at.x, this.at.z];
+  }
+
+  /** Takes the player to where the spell came down, as far as it reaches, or as near to it as there is room. */
+  private jump({ spell, goal: [x, , z], target: aimed }: Cast, { much }: Effect) {
+    const target = aimed ?? this.standsAt(x, z), { x: fromX, y: fromY, z: fromZ } = this.at, away = Math.hypot(x - fromX, z - fromZ), most = Math.min(much || 15, away - (target ? target.wide * 0.5 + 1.3 : 0));
+    for (let far = most; far > 0.8; far -= 0.4) {
+      const nx = fromX + (x - fromX) / away * far, nz = fromZ + (z - fromZ) / away * far;
+      if (!this.place.open(nx, nz) || !this.passes(nx, nz, nx, nz)) continue;
+      const to: V3 = [nx, this.place.height(nx, nz), nz];
+      this.happened.push({ what: "jumps", from: [fromX, fromY, fromZ], to, spell });
+      this.was = null;
+      this.thrown.x = this.thrown.z = 0;
+      return this.game.send(to);
     }
   }
 
@@ -618,7 +682,7 @@ export class Fight {
   private prey(foe: Foe): Prey {
     const old = this.after.get(foe) ?? null, far = (who: { x: number; z: number }, same: boolean) => Math.hypot(who.x - foe.x, who.z - foe.z) * (same ? 0.7 : 1);
     let best: Ally | null = null, least = far(this.at, !old);
-    for (const ally of this.allies) if (!ally.beaten && far(ally, old === ally) < least) { best = ally; least = far(ally, old === ally); }
+    for (const ally of this.allies) if (!ally.beaten && ally.gone < 0 && far(ally, old === ally) < least) { best = ally; least = far(ally, old === ally); }
     // Nobody turns round in the middle of a blow.
     if (foe.doing === "strike") best = old instanceof Ally && !old.beaten ? old : null;
     this.after.set(foe, best);
@@ -702,12 +766,37 @@ export class Fight {
       const t = Math.min(1, (stone.age += dt) / lasts), far = Math.hypot(to[0] - from[0], to[2] - from[2]), high = stone.arrow ? far * 0.035 : 0.5 + far * 0.13;
       for (let k = 0; k < 3; k++) at[k] = from[k] + (to[k] - from[k]) * t;
       at[1] += 4 * t * (1 - t) * high;
-      const way = unit([to[0] - from[0], 0, to[2] - from[2]]), hits = stone.arrow && this.touches(at, stone.by.strength, way, 2.5, -0.3);
+      const way = unit([to[0] - from[0], 0, to[2] - from[2]]), hits = stone.arrow && (stone.by instanceof Ally ? this.pierces(at, stone.by, way) : this.touches(at, stone.by.strength, way, 2.5, -0.3));
       if (t < 1 && !hits) continue;
       stone.landed = true;
       this.happened.push({ what: "crashes", stone });
       if (!stone.arrow) this.touches(at, stone.by.strength, way, 6, stone.size);
     }
+  }
+
+  /** Whether an arrow of a helper is in an enemy now. */
+  private pierces([x, y, z]: V3, { strength }: Ally, way: V3): boolean {
+    const hit = this.foes.find(({ live, foe }) => live.shown && !foe.beaten && Math.hypot(foe.x - x, foe.z - z) < foe.wide * 0.5 + 0.2 && y > foe.y - 0.3 && y < foe.y + foe.tall + 0.2);
+    if (hit) this.hurt(hit.foe, strength, way, 0.5);
+    return Boolean(hit);
+  }
+
+  /** A helper that fights from afar shoots, or casts. */
+  private aims(ally: Ally, foe: Foe) {
+    const dx = foe.x - ally.x, dz = foe.z - ally.z, away = Math.hypot(dx, dz) || 1, { attack, strength, home } = ally, { element, thrown } = attack!;
+    if (thrown === "arrow") {
+      const beyond = 1 + 2.4 / Math.max(2, away), from: V3 = [ally.x + Math.sin(ally.turn) * ally.home.size[0] * 0.4, ally.y + ally.tall * 0.72, ally.z + Math.cos(ally.turn) * ally.home.size[0] * 0.4];
+      // It goes for the chest, and on behind it.
+      const stone: Stone = { from, to: [ally.x + dx * beyond, foe.y + foe.tall * 0.5, ally.z + dz * beyond], at: [...from], age: 0, lasts: Math.max(0.2, (away + 2.4) / 27), size: Math.min(1.5, Math.max(0.6, ally.tall * 0.42)), seed: chance(ally.x, ally.z + ally.age), by: ally, landed: false, arrow: true };
+      this.stones.push(stone);
+      this.happened.push({ what: "flies", stone });
+      return;
+    }
+    const id = ++this.made, count = element === "ice" ? 5 : element === "lightning" ? 1 : 2;
+    const spell: Spell = { id: `${home.id} casts`, name: home.label, key: "", element: element!, way: element === "lightning" ? "fall" : "throw", count, damage: strength / count, aim: "enemy", reach: 60, cooldown: 0 };
+    const cast: Cast = { id, spell, part: 0, time: 0, bolts: layOut(spell, id), target: foe, goal: [foe.x, foe.y, foe.z], ahead: { x: dx / away, z: dz / away }, ends: Infinity, ended: false, from: ally };
+    this.casts.push(cast);
+    this.begin(cast, this.happened);
   }
 
   /** An enemy casts a spell of its own at somebody. */
@@ -790,6 +879,13 @@ export class Fight {
     ally.calm += dt;
     ally.rests = Math.max(0, ally.rests - dt);
     if ((ally.shielded -= dt) <= 0) ally.shield = ally.shielded = 0;
+    if (ally.called) {
+      ally.age += dt;
+      if (ally.gone >= 0) { ally.gone += dt; return this.stand(ally, dt); }
+      // Whoever is beaten lies there for a moment, and doesn't get up again.
+      if ((ally.left -= dt) <= 0 || ally.beaten && ally.since > 2.5) return this.dismiss(ally);
+      if (ally.age < COMES) return;
+    }
     const slide = Math.exp(-dt * 7);
     this.step(ally, ally.push.x * dt, ally.push.z * dt);
     ally.push.x *= slide;
@@ -802,18 +898,22 @@ export class Fight {
     }
     if (ally.calm > RECOVERS) ally.health = Math.min(ally.full, ally.health + HEALS * 0.5 * dt);
     const foe = this.chase(ally, guards ? hx : this.at.x, guards ? hz : this.at.z);
+    if (ally.doing !== "strike") this.sinks(ally, dt, ally.high);
     if (ally.doing === "strike") {
-      if (foe && ally.since < HIT.lands) ally.turn = turnTo(ally.turn, Math.atan2(foe.x - ally.x, foe.z - ally.z), dt * 5);
-      if (ally.since - dt < HIT.lands && ally.since >= HIT.lands && foe && Math.hypot(foe.x - ally.x, foe.z - ally.z) < foe.wide * 0.5 + 1.3) {
+      const { lands, over } = ally.hit;
+      this.sinks(ally, dt, !ally.attack && ally.since > lands * 0.3 && ally.since < lands + 0.25 ? Math.min(ally.high, 0.3) : ally.high);
+      if (foe && ally.since < lands) ally.turn = turnTo(ally.turn, Math.atan2(foe.x - ally.x, foe.z - ally.z), dt * 5);
+      if (ally.attack) { if (ally.since - dt < lands && ally.since >= lands && foe) this.aims(ally, foe); }
+      else if (ally.since - dt < lands && ally.since >= lands && foe && Math.hypot(foe.x - ally.x, foe.z - ally.z) < foe.wide * 0.5 + 1.3 + ally.ahead) {
         this.happened.push({ what: "hits", ally });
         this.hurt(foe, ally.strength, [Math.sin(ally.turn), 0, Math.cos(ally.turn)], 0.9);
       }
-      if (ally.since >= HIT.over) { ally.begin("rest"); ally.rests = 0.45; }
+      if (ally.since >= over) { ally.begin("rest"); ally.rests = ally.attack ? 1.3 : 0.45; }
       return this.stand(ally, dt);
     }
     if (foe) {
       const dx = foe.x - ally.x, dz = foe.z - ally.z;
-      if (Math.hypot(dx, dz) > foe.wide * 0.5 + 0.9) return this.walk(ally, dt, 1.4, [foe.x, foe.z]);
+      if (Math.hypot(dx, dz) > foe.wide * 0.5 + (ally.attack ? AFAR : 0.9 + ally.ahead)) return this.walk(ally, dt, 1.4, [foe.x, foe.z]);
       this.stand(ally, dt);
       ally.turn = turnTo(ally.turn, Math.atan2(dx, dz), dt * 5);
       if (!ally.rests && Math.cos(ally.turn - Math.atan2(dx, dz)) > 0.9) { ally.begin("strike"); this.happened.push({ what: "strikes", ally }); }
@@ -821,17 +921,20 @@ export class Fight {
     }
     const x = guards ? hx : this.at.x, z = guards ? hz : this.at.z, away = Math.hypot(x - ally.x, z - ally.z);
     // They stop a little behind the player, and set off again only once the player is well ahead.
-    if (away > (guards ? 0.8 : ally.doing === "walk" ? STRAYS * 0.7 : STRAYS)) return this.walk(ally, dt, guards ? 1 : Math.min(2.6, Math.max(1, away / 4)), [x, z]);
+    if (away > (guards ? 0.8 : ally.doing === "walk" ? STRAYS * 0.7 : STRAYS)) return this.walk(ally, dt, guards ? 1 : Math.min(ally.called ? 8 / ally.speed : 2.6, Math.max(1, away / 4)), [x, z]);
     this.stand(ally, dt);
     if (guards) ally.turn = turnTo(ally.turn, ally.home.rotation_y, dt * 2);
   }
+
+  /** Brings somebody who flies down for a blow, and up again. */
+  private sinks(ally: Ally, dt: number, to: number) { if (ally.high) { ally.lift += (to - ally.lift) * (1 - Math.exp(-dt * (to < ally.lift ? 8 : 2.5))); ally.y = this.place.height(ally.x, ally.z) + ally.lift; } }
 
   /** The enemy somebody goes for: the nearest one to them that isn't too far from the player or from their post. */
   private chase(ally: Ally, x: number, z: number): Foe | null {
     const old = this.after.get(ally) ?? null;
     let best: Foe | null = null, least = Infinity;
     for (const { live, foe } of this.foes) {
-      if (!live.shown || foe.beaten || Math.hypot(foe.x - x, foe.z - z) > MINDS || Math.abs(foe.y - ally.y) > 6) continue;
+      if (!live.shown || foe.beaten || Math.hypot(foe.x - x, foe.z - z) > (ally.called ? SEES : MINDS) || Math.abs(foe.y - ally.y + ally.lift) > 6) continue;
       const away = Math.hypot(foe.x - ally.x, foe.z - ally.z) * (foe === old ? 0.6 : 1);
       if (away < least) { best = foe; least = away; }
     }
@@ -878,9 +981,10 @@ export class Fight {
   /** Moves an enemy a little, but not into a wall, water or another enemy. */
   private step(foe: Body, x: number, z: number) {
     if (!x && !z) return;
-    const lift = foe instanceof Foe ? foe.lift : 0, room = foe instanceof Foe ? foe.room : foe.wide, inside = foe instanceof Foe && foe.moves === "fly" || !this.place.open(foe.x, foe.z);
+    const { lift } = foe, room = foe instanceof Foe ? foe.room : foe.wide, inside = foe instanceof Foe && foe.moves === "fly" || !this.place.open(foe.x, foe.z);
     const free = (nx: number, nz: number) => (inside || this.place.open(nx, nz)) && this.foes.every(({ foe: other, live }) =>
-      other === foe || other.beaten || !live.shown || Math.hypot(other.x - nx, other.z - nz) >= Math.min((other.room + room) * 0.42, Math.hypot(other.x - foe.x, other.z - foe.z)));
+      other === foe || other.beaten || !live.shown || Math.hypot(other.x - nx, other.z - nz) >= Math.min((other.room + room) * 0.42, Math.hypot(other.x - foe.x, other.z - foe.z)))
+      && (foe instanceof Foe || this.allies.every((other) => other === foe || other.beaten || Math.hypot(other.x - nx, other.z - nz) >= Math.min((other.wide + room) * 0.42, Math.hypot(other.x - foe.x, other.z - foe.z))));
     if (free(foe.x + x, foe.z)) foe.x += x;
     if (free(foe.x, foe.z + z)) foe.z += z;
     foe.y = this.place.height(foe.x, foe.z) + lift;

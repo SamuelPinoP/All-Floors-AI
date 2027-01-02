@@ -40,8 +40,12 @@ def test_a_ghost_ship_in_the_world_is_no_spell():
     assert read("Add a ghost ship to the beach", EMPTY) is None
 
 
-def test_a_ghost_that_is_no_ship_is_refused():
+def test_a_ghost_that_is_no_ship_comes_as_somebody_who_fights():
     asked = read("create a spell that sends a ghost at the enemy", EMPTY)
+    [effect] = asked.spell.does
+    assert (effect.what, effect.helper.label, asked.spell.aim) == ("summon", "Ghost", "enemy")
+    # Nobody can come as a ghost that there is no body for.
+    asked = read("create a ghostly spell that hits the enemy", EMPTY)
     assert asked and asked.spell is None and "changed nothing" in asked.answer
 
 

@@ -170,7 +170,11 @@ export class Wraith {
     return at.y > this.foe.y + this.foe.tall * 0.76 ? this.head : this.body;
   }
 
+  /** How much of it is there, for one that a spell calls. */
+  grown = 1;
+
   update(delta: number, eye: THREE.Vector3, ground: (x: number, z: number) => number, coarser: number) {
+    this.group.scale.setScalar(this.scale * Math.max(0.001, this.grown));
     const { foe, group, body, worn } = this, far = eye.distanceTo(group.position) > (coarser ? 9 : 22);
     for (const [near, other] of this.pairs) { near.visible = !far; other.visible = far; }
     this.thuds = [];

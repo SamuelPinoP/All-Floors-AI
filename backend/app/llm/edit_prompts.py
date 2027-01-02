@@ -70,10 +70,11 @@ Allowed command objects:
   that closes in on the enemy, rise for out of the ground, row for side by side), aim (enemy or look), optional name,
   damage of each one, reach in metres and cooldown in seconds. A ship also has tall in metres, speed in metres a second
   and color as hex. look has color (hex) and shares of the usual (1) for bright, size,
-  speed, trail, light, loud and pitch. More things on the same key go in more, a list of up to 3 parts with element,
-  count, way, damage, field, look, and after, seconds until it begins. Only for effects its element doesn't have, does
-  is a list of what (damage, burn, slow, freeze, stop, blind, push, pull, sleep, heal, shield),
-  whom (enemies, you, everyone), much and lasts. Include the id of a spell from the scene to change that one.
+  speed, trail, light, loud and pitch. More things on the same key go in more, up to 3 parts with element, count, way,
+  damage, field, look, and after, seconds until it begins. Only for effects its element doesn't have, does is a list
+  of what (damage, burn, slow, freeze, stop, blind, push, pull, sleep, heal, shield, jump, with aim look, or summon,
+  with helper {look {kind, as for a creature}, count}), whom (enemies, you, everyone), much and lasts.
+  Give id to change a spell from the scene.
 - remove_spell: type and spell_id from the scene.
 - delete_objects: type and either object_ids OR a kind selector (optional area bounds).
 - add_person: type, who (man, woman, child, old man, guard, farmer...), optional name, count, wearing,

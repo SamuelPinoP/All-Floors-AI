@@ -50,16 +50,18 @@ WISHES = [Wish(re.compile(rf"\b(?:{said})(?![\w'])", re.I), *rest) for said, *re
      r"|it|they|hits?|touch\w*))*|(?:splash|area)(?:[\s-]of[\s-]effect)?\s*damage|aoe|blast radius|shockwaves?",
      "blow up where it lands", "Every piece hurts what it hits, so more of them cover more ground."),
     (rf"(?:teleport|blink|dash|levitat)\w*(?:\s+(?:me|you|{_THEM}|to|away|forward|behind|there))*"
-     r"|(?:makes?|lets?|turns?)\s+(?:me|you|the player|us)\s+(?:fly|faster|invisible|run|jump|float|bigger"
+     r"|(?:makes?|lets?|turns?)\s+(?:me|you|the player|us)\s+(?:fly|faster|invisible|run|float|bigger"
      r"|stronger|giant)\w*"
-     r"|invisib\w*", "change what you can do yourself", _BLINDS),
+     r"|invisib\w*", "change you or an enemy like that",
+     "It can heal you, shield you, or take you where you look: say \"that teleports me where I look\"."),
     (r"(?:summon|call|spawn|rais|conjur)\w*\s+(?:up\s+)?(?:(?!ice|fire|lightning"
      r"|ghost)[\w'-]+\s+){0,3}?(?:wol(?:f|ves)|skeletons?"
      r"|zombies?|minions?|creatures?|animals?|dragons?|spirits?|army|armies|soldiers?|undead|demons?|pets?|bears?"
      r"|birds?|bats?"
      r"|spiders?|snakes?|clones?|allies|helpers?|elementals?)|(?:wol(?:f|ves)|skeletons?|zombies?|minions?"
      r"|dragons?|demons?"
-     r"|clones?)", "call creatures", "The one thing a spell can call so far is a ghost ship."),
+     r"|clones?)", "call those",
+     "It can call any animal or monster that I have a body for: say \"that calls a wolf to my side\"."),
     (rf"(?:stun|paraly[sz]|immobili[sz]|petrif|root)\w*(?:\s+{_THEM})?|(?:hold|stop"
      rf"|trap)s?\s+{_THEM}(?:\s+(?:still|in place"
      r"|from moving))?", "hold an enemy like that", "It can hold one still: say \"that stuns enemies for 3 seconds\".",

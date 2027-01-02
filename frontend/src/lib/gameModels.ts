@@ -1,3 +1,4 @@
+import { partsOf } from "../engine/spells";
 import type { Preview } from "../types";
 import { ironLamps } from "../viewport/buildings/buildings";
 import { rocksOf } from "../viewport/scenery/rockPlaces";
@@ -12,6 +13,8 @@ export function modelFiles(preview: Preview): string[] {
     const name = propModel(object, old);
     if (name && !isCreature(name)) files.add(propFile(name));
   }
+  // A stone golem can come from a spell as well.
+  if ((preview.spells ?? []).flatMap(partsOf).some(({ does }) => does?.some(({ helper }) => helper?.look.kind === "golem"))) files.add(propFile("stone_golem"));
   for (const { model } of clutterOf(preview)) files.add(`props/${model}.glb`);
   return [...files].sort();
 }

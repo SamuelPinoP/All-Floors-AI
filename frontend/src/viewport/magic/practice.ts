@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { Fight, type Happening, type Look } from "../../engine/fight";
 import { madeOf } from "../../engine/foes";
 import { GameWorld, type PlayerState } from "../../engine/gameWorld";
-import { partsOf, type Spell } from "../../engine/spells";
+import { partsOf, type Spell, type SpellPart } from "../../engine/spells";
 import type { SceneObject } from "../../types";
 import { Foes } from "../foes/foes";
 import { Finish } from "../postprocess";
@@ -14,6 +14,8 @@ import { Magic } from "./magic";
 
 /** Seconds of rest between two casts, and until the next one when something was changed meanwhile. */
 const RESTS = 1.5, SOON = 0.2;
+/** Seconds that somebody who was called stays here, long enough to see them fight, and metres that a jump goes. */
+const HELPS = 7, HOPS = 5;
 const TALL = 3.6;
 /** An evening that is bright enough to see everything by, and dark and blue enough for any colour to shine. The sun stands behind the one who looks. */
 const EVENING = skyState({
@@ -42,9 +44,11 @@ export function allHere(spell: Spell): Spell {
   const fitted = <T extends Pick<Spell, "field">>(part: T): T => (part.field ? { ...part, field: { ...part.field, long: Math.min(FITS, part.field.long), stays: Math.min(2.6, part.field.stays) } } : part);
   return { ...fitted(spell), more: spell.more?.map(fitted) };
 }
+/** Whether it takes the player somewhere. Then it lands nearer, so that both ends can be seen. */
+const hops = (spell: Spell) => partsOf(spell).some(({ does }) => does?.some(({ what }) => what === "jump"));
 /** The room that its largest part needs. */
 const room = (spell: Spell) => Math.max(...partsOf(spell).map(farFor));
-const kinds = (spell: Spell) => partsOf(spell).map(({ element }) => element).join();
+const kinds = (spell: Spell) => partsOf(spell).map(({ element }) => element).join() + hops(spell);
 
 /** Casts one spell again and again, without drawing anything. A change shows at once, also in what flies already. */
 export class Round {
@@ -64,12 +68,15 @@ export class Round {
     this.mine = [this.copy()];
     this.fight = new Fight(this.game, this.mine, { height: () => 0, open: () => true, way: () => null }, quiet);
     // Eyes on its middle, so that a spell for a spot on the ground lands at its feet.
-    const down = 1.6 / this.far, length = Math.hypot(1, down);
+    const spot = hops(spell) ? HOPS : this.far, down = 1.6 / spot, length = Math.hypot(1, down);
     this.look = { from: [0, 1.6, 0], way: [0, -down / length, -1 / length] };
   }
 
   /** Always in reach and always ready, whatever it says. */
-  private copy = (): Spell => ({ ...this.spell, id: "practice", key: "q", reach: 150, cooldown: 0 });
+  private copy = (): Spell => {
+    const mine = <T extends SpellPart>(part: T): T => ({ ...part, does: part.does?.map((effect) => (effect.what === "summon" ? { ...effect, lasts: Math.min(HELPS, effect.lasts || HELPS) } : effect)) });
+    return { ...mine(this.spell), more: this.spell.more?.map(mine), id: "practice", key: "q", reach: 150, cooldown: 0 };
+  };
 
   /** Whether a changed spell can go on here. Another kind, or a much larger ship, needs a new place. */
   fits(spell: Spell) { return kinds(spell) === kinds(this.spell) && Math.abs(room(spell) - this.far) < 3; }
@@ -89,7 +96,7 @@ export class Round {
     const { fight, game, player } = this;
     game.update(delta, player);
     fight.update(delta, player, this.look);
-    if (fight.casts.length || fight.fields.length) return;
+    if (fight.casts.length || fight.fields.length || fight.allies.length) return;
     if ((this.rest -= delta) > 0) return;
     const [{ foe }] = fight.foes, [x, , z] = foe.home.position;
     // Every cast finds the golem as the first one did, so two looks can be compared.
