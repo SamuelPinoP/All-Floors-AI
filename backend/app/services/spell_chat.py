@@ -14,6 +14,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from app.services.creature_edits import creature_changes
+from app.services.creature_words import named
 from app.services.foliage import ground
 from app.services.placing import Place, find_spot
 from app.services.pieces import PIECES
@@ -22,6 +23,8 @@ from app.services.spell_effects import effects_told, give, hits_for, read_effect
 from app.services.spell_calls import change_call, nobody, read_call, same_kind
 from app.services.spell_looks import ASPECT, GLOWS, HAS, color_of, look_told, read_aspect, read_look
 from app.services.spell_moves import TOLD, read_form, read_moves, with_way
+from app.services.spell_thing_words import STAND_INS, change_thing, nothing_like, read_things
+from app.services.spell_things import MOST_THINGS, Thing, named_for, sends
 from app.services.spells import (
     ELEMENTS, FREE, MAX_SPELLS, MOST_AT_ONCE, MOST_PARTS, ONLY_YOU, SHIP_COLOR, SHIP_SPEED, TAKEN, USUAL, Effect,
     FieldShape, Spell, SpellPart, complete, complete_part, copied_name, usual_damage, with_spell,
@@ -41,13 +44,15 @@ _ELEMENTS = {
     "light": r"light|holy|sun", "arcane": r"arcane",
     "dark": r"dark\w*|shadow\w*|obsidian|blackness|pitch[\s-]?black|black glass|necro\w*",
     "ghost": r"ghosts?|ghostly|phantoms?|spectral|spect(?:er|re)|haunted",
+    # What `spell_thing_words.py` puts where a sentence names a model.
+    "thing": "|".join(STAND_INS),
 }
 _WORDS = {element: re.compile(rf"\b(?:{words})\b", re.I) for element, words in _ELEMENTS.items()}
 _ANY_ELEMENT = "|".join(_ELEMENTS.values())
 # With the ways people mistype them.
 _THINGS = (r"(?:shards?|sharts?|chards?|shreds?|icicles?|spikes?|spears?|bolts?|balls?|fireballs?|crystals?|splinters?"
            r"|lances?|needles?|missiles?|projectiles?|arrows?|daggers?|blades?|knives|shots?|pieces?|chunks?|rocks?"
-           r"|boulders?|meteors?|strikes?|hailstones?|snowballs?)")
+           rf"|boulders?|meteors?|strikes?|hailstones?|snowballs?|{'|'.join(STAND_INS)})")
 # "Power" and "attack" are spells at the end of what is asked for, but not in "power line" and "attack helicopter".
 _THEN = (r"(?=\s*(?:$|[,.;:!?]|(?:that|which|with|on|for|when|to|and|called|named|where|whose|using|in|at|by|from|of|is"
          r"|key|like|against|should|must|so|does|do|now)\b))")
@@ -153,6 +158,8 @@ class Asked:
     new: bool = False
     # Whether it calls somebody without saying who.
     anybody: bool = False
+    # Of goes, shown and size: what the sentence says about the model that it sends.
+    about: tuple[str, ...] = ()
 
     @property
     def free(self) -> bool:
@@ -161,6 +168,7 @@ class Asked:
 
 
 UNSAID = "You didn't say what it's made of"
+CANT = "I can't make a spell of that yet"
 
 
 def _number(said: str) -> int:
@@ -202,6 +210,9 @@ def _metres(found: re.Match[str]) -> float:
 def _element(text: str) -> str | None:
     """The element a sentence names first. "Light" in "lightning" and "fire 20 shards" don't count."""
     text = re.sub(rf"\bfires?\s+(?={_NUMBER}\b)", " ", text, flags=re.I)
+    if _WORDS["thing"].search(text):
+        # Whatever else is said of it says how it looks.
+        return "thing"
     places = {element: found.start() for element, pattern in _WORDS.items() if (found := pattern.search(text))}
     return min(places, key=lambda element: places[element]) if places else None
 
@@ -535,7 +546,7 @@ def _change(text: str, spells: list[dict[str, Any]], project: dict[str, Any]) ->
     element = _element(how)
     renamed = re.match(r"\s*(?:(?:to|as)\s+)?[\"“'‘]?(?P<name>[^\"”]{1,40}?)[\"”'’]?[.!]?$", how)
     if renamed and re.match(rf"^{_ASKS}(?:rename|call)\b", text, re.I):
-        said, element = {"name": renamed["name"].strip()}, None
+        said, element, how = {"name": renamed["name"].strip()}, None, ""
     was_dark = [spell for spell in chosen if spell["element"] == "dark"]
     if len(was_dark) == 1 and element in (None, "dark"):
         return _change_dark(how, was_dark[0], spells)
@@ -627,7 +638,7 @@ def _left_out(text: str, element: str) -> tuple[str, ...]:
         # A field of dark glass is no answer to somebody who is making one.
         nearest = "" if element in ("dark", "ghost") and NAMED[element] in missing[0].nearest else missing[0].nearest
         notes.append(f"A spell can't {said} yet, so I left that out. {nearest}".rstrip())
-    others = [other for other in _ELEMENTS if other != element and any(
+    others = [other for other in _ELEMENTS if element != "thing" and other not in (element, "thing") and any(
         not ALSO.fullmatch(found[0]) for found in _WORDS[other].finditer(_WORDS[element].sub(" ", rest)))]
     if others:
         without = " or ".join(NAMED[other].removeprefix("a ") for other in others)
@@ -673,7 +684,9 @@ def _going(element: str, text: str) -> tuple[str | None, str]:
     return (None if element == "stone" and moves == "rise" and not under else moves), rest
 
 
-def _one_part(element: str, text: str, later: bool) -> tuple[SpellPart, tuple[str, ...]]:
+def _one_part(
+    element: str, text: str, later: bool, things: dict[str, Thing] | None = None
+) -> tuple[SpellPart, tuple[str, ...]]:
     """One more thing that comes with a spell, from the words that are about it."""
     wanted, text = read_effects(text)
     look, rest, looks = _look(text, element)
@@ -685,6 +698,8 @@ def _one_part(element: str, text: str, later: bool) -> tuple[SpellPart, tuple[st
     elif element == "ghost":
         ship, notes = _ghost(rest)
         part |= {name: ship[name] for name in ("tall", "speed", "color", "damage") if name in ship}
+    elif element == "thing":
+        part |= _sent_thing(rest, said, things or {})
     else:
         if "damage" in said and said.pop("in_all"):
             said["damage"] = round(said["damage"] / said.get("count", USUAL[element].count), 2)
@@ -699,7 +714,20 @@ def _one_part(element: str, text: str, later: bool) -> tuple[SpellPart, tuple[st
     return SpellPart.model_validate(part), (*notes, *looks)
 
 
-def _parts(text: str, main: str) -> tuple[str, list[SpellPart], tuple[str, ...]]:
+def _sent_thing(text: str, said: dict[str, Any], things: dict[str, Thing]) -> dict[str, Any]:
+    """The model that a stretch of words sends, and how many of it."""
+    stand_in = next((name for name in things if name in text), None)
+    part: dict[str, Any] = {"thing": things[stand_in]} if stand_in else {}
+    if "count" in said:
+        part["count"] = min(MOST_THINGS, said["count"])
+    if "damage" in said:
+        part["damage"] = round(said["damage"] / part.get("count", 1), 2) if said.get("in_all") else said["damage"]
+    return part
+
+
+def _parts(
+    text: str, main: str, things: dict[str, Thing] | None = None
+) -> tuple[str, list[SpellPart], tuple[str, ...]]:
     """What a sentence sends out besides its first kind, and the sentence without those words."""
     text, hidden = _hide(text)
     kept, parts, notes, at, words = [], [], [], 0, ""
@@ -708,10 +736,12 @@ def _parts(text: str, main: str) -> tuple[str, list[SpellPart], tuple[str, ...]]
         piece = text[at:start]
         bare = read_look(piece, "ice")[1]
         element = _element(bare)
-        if element == main or not _is_part(element, bare):
+        another = element == "thing" and next(iter(things or {}), "") not in bare
+        if element == main and not another or not _is_part(element, bare):
             kept.append(words + piece)
         elif len(parts) < MOST_PARTS - 1:
-            part, more = _one_part(element, _bring_back(piece, hidden), bool(re.search("then|followed", words, re.I)))
+            part, more = _one_part(element, _bring_back(piece, hidden), bool(re.search("then|followed", words, re.I)),
+                                   things)
             parts.append(part)
             notes += more
         else:
@@ -720,17 +750,17 @@ def _parts(text: str, main: str) -> tuple[str, list[SpellPart], tuple[str, ...]]
     return _bring_back("".join(kept), hidden), parts, tuple(dict.fromkeys(notes))
 
 
-def _create(text: str, spells: list[dict[str, Any]]) -> Asked | None:
-    """A new spell, with everything that comes with it."""
-    whole = _create_one(text, spells)
+def _create(text: str, spells: list[dict[str, Any]], things: dict[str, Thing] | None = None) -> Asked | None:
+    """A new spell, with everything that comes with it. `things` are the models it sends, by their stand-ins."""
+    whole = _create_one(text, spells, things)
     if whole is None or whole.spell is None:
         return whole
-    rest, parts, notes = _parts(text, whole.spell.element)
+    rest, parts, notes = _parts(text, whole.spell.element, things)
     if not parts:
         return whole
     if not re.search(rf"\b{_SPELL}\b", rest, re.I):
         rest = f"Create a spell: {rest}"
-    one = _create_one(rest, spells)
+    one = _create_one(rest, spells, things)
     if one is None or one.spell is None:
         return whole
     # The key, the name, the wait and the aim are said once for all of them, wherever that is in the sentence.
@@ -745,7 +775,7 @@ _AT_ONE = re.compile(r"\b(?:at|on|onto|beside|next\s+to|near)\s+(?:the|my|an)\s+
                      r"(?:enemy|target|foe)\b", re.I)
 
 
-def _create_one(text: str, spells: list[dict[str, Any]]) -> Asked | None:
+def _create_one(text: str, spells: list[dict[str, Any]], things: dict[str, Thing] | None = None) -> Asked | None:
     """A new spell with the one thing it sends out, and what that does and to whom."""
     bare, hidden = _hide(text)
     wanted, rest = read_effects(bare)
@@ -753,10 +783,10 @@ def _create_one(text: str, spells: list[dict[str, Any]]) -> Asked | None:
     if not wanted:
         if _CREATE.search(_QUOTED.sub(" ", text)) and (none := nobody(bare)):
             return Asked(answer=none)
-        return _create_plain(text, spells)
+        return _create_plain(text, spells, things)
     does_what = {effect.what for effect, *_ in wanted}
     if not _CREATE.search(_QUOTED.sub(" ", text)) and not (
-            "summon" in does_what and _key(_QUOTED.sub(" ", text))) and _create_plain(text, spells) is None:
+            "summon" in does_what and _key(_QUOTED.sub(" ", text))) and _create_plain(text, spells, things) is None:
         return None
     # "Two ice wolves" says what the wolves are made of, and not the spell.
     called, apart = read_call(bare)
@@ -771,7 +801,8 @@ def _create_one(text: str, spells: list[dict[str, Any]]) -> Asked | None:
         green = "" if does_what & set(ONLY_YOU) else "green "
         rest = f"{rest} {f'1 {green}lightning bolt from the sky where I look' if mine else kind}"
         notes = (f"{UNSAID}, so it's one {green}bolt where you look.",) if mine else (f"{UNSAID}, so it's {kind}.",)
-    asked = _create_plain(rest if re.search(rf"\b{_SPELL}\b", rest, re.I) else f"Create a spell: {rest}", spells)
+    asked = _create_plain(
+        rest if re.search(rf"\b{_SPELL}\b", rest, re.I) else f"Create a spell: {rest}", spells, things)
     if asked is None or asked.spell is None:
         return asked
     made = complete(asked.spell, [])
@@ -803,7 +834,42 @@ def _create_one(text: str, spells: list[dict[str, Any]]) -> Asked | None:
     return Asked(spell=spell, notes=(*notes, *asked.notes), anybody=any(said.open for said in wanted))
 
 
-def _create_plain(text: str, spells: list[dict[str, Any]]) -> Asked | None:
+_TOWARDS = (r"\b(?:at|on|onto|into|to|towards?|through|under|over|above|against|around|beside|in|hits?|hitting"
+            r"|strikes?|crush\w*|smash\w*|attacks?|rams?|flatten\w*|bur(?:y|ies))\s+"
+            r"(?:(?:the|an?|my|all|any|every|each|whole|target(?:ed)?)\s+)*")
+# "When the door opens, a crate falls on the golem" is a rule of the game, and "when I press Q" isn't.
+_WHEN = re.compile(r"\b(?:when(?:ever)?|if|once)\s+(?!i\b|you\b|pressed|cast)", re.I)
+
+
+def _at_somebody(text: str) -> bool:
+    """Whether something in a sentence goes for an enemy or for an animal."""
+    return any(_ENEMY.match(text, found.end()) or (one := named(text[found.end():])) and one.start == 0
+               for found in re.finditer(_TOWARDS, text, re.I))
+
+
+def _create_thing(text: str, spells: list[dict[str, Any]], things: dict[str, Thing]) -> Asked | None:
+    """A spell that sends a model. It doesn't have to be called a spell: a key or an enemy is enough."""
+    plain = _QUOTED.sub(" ", text)
+    if not _CREATE.search(plain) and (_WHEN.search(plain) or not _key(plain) and not _at_somebody(plain)):
+        return None
+    look, rest, looks = _look(text, "thing")
+    said, bare = _details(rest), _QUOTED.sub(" ", rest)
+    if wrong := _wrong_key(bare, said, spells):
+        return Asked(answer=wrong)
+    said, notes = _within(said)
+    if said.get("count", 1) > MOST_THINGS:
+        notes.append(f"One press can send {MOST_THINGS} of them at most, so I made it {MOST_THINGS}.")
+    spell = {**_sent_thing(rest, said, things),
+             **{name: said[name] for name in ("key", "name", "aim", "reach", "cooldown") if name in said}}
+    if "damage" not in spell and re.search(r"\b(?:powerful|strong|deadly|mighty|devastating)\b", bare, re.I):
+        spell["damage"] = round(usual_damage(spell.get("count", 1)) * 1.5, 1)
+    return Asked(spell=Spell.model_validate({"element": "thing", **spell, **({"look": look} if look else {})}),
+                 notes=(*notes, *looks, *_left_out(rest, "thing")))
+
+
+def _create_plain(text: str, spells: list[dict[str, Any]], things: dict[str, Thing] | None = None) -> Asked | None:
+    if things and any(name in text for name in things):
+        return _create_thing(text, spells, things)
     # What is said of its look goes first, so a dark green fire isn't darkness.
     whole, (_, text, _) = text, _look(text, "ice")
     plain = _QUOTED.sub(" ", text)
@@ -829,9 +895,10 @@ def _create_plain(text: str, spells: list[dict[str, Any]]) -> Asked | None:
         return Asked(answer=f"A spell can't {wish.what} yet, so I changed nothing. {wish.nearest}")
     if not element and (unknown := _unknown(plain)):
         # Making ice of it would be an answer to another question.
-        return Asked(answer=f"I can't make a spell of that yet ({unknown}), so I changed nothing. So far a spell can "
-                            "throw ice, fire, lightning or rocks, send a ghost ship, or raise a field of dark glass. "
-                            "Name one of those, or say it another way.")
+        return Asked(answer=f"{CANT} ({unknown}), so I changed nothing. So far a spell can "
+                            "throw ice, fire, lightning or rocks, send a ghost ship, raise a field of dark glass, or "
+                            "drop something you have a model of, such as an anvil. Name one of those, or say it "
+                            "another way.")
     if element == "ghost" and not _SHIP.search(plain):
         return Asked(answer="The only ghost a spell can send so far is a ship, so I changed nothing. Say \"a spell "
                             "that sends a ghost ship 6 meters tall at the enemy\".")
@@ -885,7 +952,8 @@ def _does_more(text: str, spells: list[dict[str, Any]], project: dict[str, Any])
     chosen = _meant(found["spell"], spells, project)
     if not wanted or len(chosen) != 1 or found["spell"].casefold() == "it" and not _recent(spells, project):
         return None
-    changed = _change(read_effects(text)[1], spells, project)
+    rest = read_effects(text)[1]
+    changed = _thing_changed(rest, spells, project) or _change(rest, spells, project)
     if changed and changed.answer:
         return changed
     spell = changed.spell if changed and changed.spell else Spell.model_validate(chosen[0])
@@ -916,6 +984,82 @@ def _helper_changed(text: str, spells: list[dict[str, Any]], project: dict[str, 
     return None
 
 
+_OF_A_THING = (r"(?:change|make|set|let|have|turn|give|paint|colou?r|drop|throw|raise|increase|decrease|shrink"
+               r"|enlarge|put|move|bind|switch)")
+# "Turn it into a car", "drop a car instead".
+_INSTEAD = re.compile(r"^\s*(?:(?:in)?to(?:\s+be)?|be|become|use|an?)\s+", re.I)
+
+
+def _thing_changed(text: str, spells: list[dict[str, Any]], project: dict[str, Any]) -> Asked | None:
+    """"Make the anvil bigger", about a model that a spell sends. One that stands in the world comes first, unless the
+    sentence speaks of a spell or the last one was about it."""
+    if _CREATE.search(text):
+        return None
+    recent = _recent(spells, project)
+    for spell in [*recent, *(spell for spell in reversed(spells) if spell not in recent)]:
+        for at, part in enumerate([spell, *(spell.get("more") or [])]):
+            if part["element"] != "thing":
+                continue
+            label = part["thing"]["label"].casefold()
+            names = [re.escape(name) for name in dict.fromkeys((spell["name"].casefold(), label, label.split()[-1]))]
+            pronoun = "|it|them" if spell in recent else ""
+            found = re.match(rf"^{_ASKS}{_OF_A_THING}\s+(?P<what>(?:(?:the|my|that|this|our|all|falling|flying|rising"
+                             rf"|charging|giant|huge|big)\s+)*(?:(?:{'|'.join(names)})(?:e?s)?{pronoun}|{_SPELL})\b)"
+                             r"(?P<how>.*)$", text, re.I)
+            if not found:
+                continue
+            what, how = found["what"], found["how"]
+            if on := re.match(r"\s+(?:on|with)\s+(?:the\s+)?(?:key\s+)?[A-Za-z0-9]\b(?!\s*$)", how):
+                what, how = what + on[0], how[on.end():]
+            of_spell = bool(re.search(rf"\b{_SPELL}|{names[0]}|\b(?:falling|flying|rising|charging)\b", what, re.I))
+            if re.search(rf"\b{_SPELL}", what, re.I) and spell not in _newest(_meant(what, spells, project))[0]:
+                continue
+            if not of_spell and spell not in recent and any(
+                    label in str(item.get("label", "")).casefold()
+                    for item in (project.get("preview") or {}).get("objects") or []):
+                return None
+            if asked := _another_way(how, spell, at, spells, project):
+                return asked
+    return None
+
+
+def _another_way(
+    how: str, spell: dict[str, Any], at: int, spells: list[dict[str, Any]], project: dict[str, Any]
+) -> Asked | None:
+    """A spell whose model is another one from now on, or larger, or made of ice, and whatever else the words say."""
+    if read_effects(how)[0]:
+        return None
+    parts = [spell, *(spell.get("more") or [])]
+    old = parts[at]["thing"]
+    swap = _INSTEAD.match(how)
+    said = read_things(f"throws {how[swap.end():]}" if swap else how, project)
+    if said.things:
+        new = next(iter(said.things.values()))
+        given = {name: old[name] for name in ("goes", "shown") if name not in said.said or swap and name == "goes"}
+        thing, rest, changed = new.model_copy(update=given).saved(), "", None
+    else:
+        thing, rest = change_thing(how, old)
+    if re.search(r"\w", rest) and at == 0:
+        # Its key, its number and its harm are changed like those of any other spell.
+        just = {**project, "chat_messages": [{"changes": [{"spell_id": spell["id"]}]}]}
+        rest = re.sub(rf"\b{re.escape(old['label'].split()[-1])}(?:e?s)?\b", STAND_INS[0], rest, flags=re.I)
+        changed = _change(f"make it {rest.strip()}", spells, just)
+        if changed and changed.answer:
+            return changed
+    else:
+        changed = None
+    if thing is None and not (changed and changed.spell):
+        return changed
+    if at:
+        more = [{**part, "thing": thing} if place == at else part for place, part in enumerate(parts) if place]
+        return Asked(spell=Spell.model_validate({**spell, "more": more}))
+    new_spell = {**spell, **(changed.spell.model_dump(exclude_none=True) if changed and changed.spell else {})}
+    thing = thing or old
+    if new_spell["name"] in (named_for(old), named_for(old, 2)):
+        new_spell["name"] = named_for(thing, new_spell.get("count", 1))
+    return Asked(spell=Spell.model_validate({**new_spell, "thing": thing}), notes=changed.notes if changed else ())
+
+
 def _more(text: str, spells: list[dict[str, Any]], project: dict[str, Any]) -> Asked | None:
     """Something that comes with a spell from now on, or doesn't any more."""
     found = _ADD.match(text) or _ALSO.match(text) or _OUT.match(text)
@@ -936,7 +1080,17 @@ def _more(text: str, spells: list[dict[str, Any]], project: dict[str, Any]) -> A
             return Asked(answer="That's all that this spell does. To take the spell away, say \"remove the spell\".")
         kept = [] if kept == usual_effects(chosen[0]) else kept
         return Asked(spell=Spell.model_validate({**chosen[0], "does": kept}))
-    if len(chosen) != 1 or not _is_part(element, found["what"]):
+    if len(chosen) == 1 and found.re is _OUT and element is None:
+        labels = [part for part in chosen[0].get("more") or [] if part["element"] == "thing" and re.search(
+            rf"\b{re.escape(part['thing']['label'].split()[-1])}", found["what"], re.I)]
+        if labels:
+            left = [part for part in chosen[0]["more"] if part is not labels[0]]
+            return Asked(spell=Spell.model_validate({**chosen[0], "more": left}))
+    what, things = found["what"], {}
+    if found.re is not _OUT and not _is_part(element, what):
+        said = read_things(what if re.match(rf"{_LAUNCH}\b", what, re.I) else f"throws {what}", project)
+        what, things, element = said.text, said.things, "thing" if said.things else element
+    if len(chosen) != 1 or not _is_part(element, what):
         return None
     old, parts = chosen[0], list(chosen[0].get("more") or [])
     if found.re is _OUT:
@@ -946,7 +1100,7 @@ def _more(text: str, spells: list[dict[str, Any]], project: dict[str, Any]) -> A
         return Asked(spell=Spell.model_validate({**old, "more": left}))
     if len(parts) >= MOST_PARTS - 1:
         return Asked(answer=f"One press can send out {MOST_PARTS} things at most. Take one out first.")
-    part, notes = _one_part(element, found["what"], bool(re.search(r"\bthen\b", found["what"], re.I)))
+    part, notes = _one_part(element, what, bool(re.search(r"\bthen\b", what, re.I)), things)
     return Asked(spell=Spell.model_validate({**old, "more": [*parts, part.model_dump(exclude_none=True)]}), notes=notes)
 
 
@@ -971,8 +1125,8 @@ def read(message: str, project: dict[str, Any]) -> Asked | None:
     if _WHICH.match(text):
         return Asked(answer=_names(spells) + "." if spells else
                      f"There are no spells in this world yet. Say one, like {TRY}.")
-    if spells and (more := _more(text, spells, project) or _helper_changed(text, spells, project)
-                   or _does_more(text, spells, project)):
+    if spells and (more := _more(text, spells, project) or _thing_changed(text, spells, project)
+                   or _helper_changed(text, spells, project) or _does_more(text, spells, project)):
         return more
     if found := _REMOVE.match(text):
         if not re.search(rf"\b{_SPELL}\b", found["what"], re.I) and not any(
@@ -992,8 +1146,13 @@ def read(message: str, project: dict[str, Any]) -> Asked | None:
         about = spells or re.search(rf"\b(?:the|my|this|that)\b.*\b{_SPELL}\b", text, re.I)
         if about and (changed := _change(text, spells, project)):
             return changed
-        made = _create(text, spells)
-        return replace(made, new=True) if made and made.spell else made
+        said = read_things(text, project, element=_element(_QUOTED.sub(" ", text)) is not None)
+        made = _create(said.text or text, spells, said.things)
+        if made is None or made.answer.startswith(CANT):
+            at_one = made or _key(text) or _at_somebody(text)
+            if not said.things and at_one and not _WHEN.search(text) and (none := nothing_like(text, project)):
+                return Asked(answer=none)
+        return replace(made, new=True, about=said.said) if made and made.spell else made
     except ValidationError as exc:
         return Asked(answer="I couldn't make that spell: " + str(exc.errors()[0]["msg"]).removeprefix("Value error, "))
 
@@ -1007,8 +1166,8 @@ def read_change(message: str, spell: dict[str, Any]) -> Spell | None:
     one = {**spell, "id": "design", "key": spell.get("key") or FREE[0]}
     just = {"preview": {"spells": [one]}, "chat_messages": [{"changes": [{"spell_id": "design"}]}]}
     try:
-        asked = (_more(text, [one], just) or _helper_changed(text, [one], just) or _does_more(text, [one], just)
-                 or _change(text, [one], just))
+        asked = (_more(text, [one], just) or _thing_changed(text, [one], just) or _helper_changed(text, [one], just)
+                 or _does_more(text, [one], just) or _change(text, [one], just))
     except ValidationError:
         return None
     return asked.spell if asked else None
@@ -1071,7 +1230,12 @@ def told(
             said.append("There was no enemy in this world, so I put a stone golem near where Play begins.")
         return " ".join([*said, *notes])
     said = [f"{'' if new else 'Changed. '}Press Play, then {spell['key'].upper()}: {_sends(spell, spell['aim'])}."]
-    if spell["aim"] == "enemy" and spell["element"] != "ice" and (not spell.get("does") or any(
+    if spell["element"] == "thing":
+        said += ["" if spell.get("does") else {
+            "ice": "Whoever it hits gets slower.", "fire": "Whoever it hits burns on for a while."}.get(
+            spell["thing"]["shown"], ""), "Change which thing it is, its size and how it comes in Spells, the wand on "
+            "the left."]
+    elif spell["aim"] == "enemy" and spell["element"] != "ice" and (not spell.get("does") or any(
             effect in spell["does"] for effect in usual_effects(spell)[1:])):
         said.append({"fire": "It keeps burning for a while.", "stone": "Each hit makes it stagger back."}.get(
             spell["element"], "It can't move for a moment after."))
@@ -1084,7 +1248,7 @@ def told(
         said.append(f"It takes the place of {instead} on that key.")
     if golem:
         said.append("There was no enemy in this world, so I put a stone golem near where Play begins.")
-    return " ".join([*said, *notes])
+    return " ".join(filter(None, [*said, *notes]))
 
 
 def _with_it(spell: dict[str, Any]) -> list[str]:
@@ -1100,6 +1264,9 @@ def _with_it(spell: dict[str, Any]) -> list[str]:
 
 def _sends(spell: dict[str, Any], aim: str) -> str:
     """What one part of a spell does, in plain words."""
+    if spell["element"] == "thing":
+        harm = f", and {'it' if spell['count'] == 1 else 'each'} takes {hits_for(spell):g} of its health"
+        return sends(spell["thing"], spell["count"], aim) + (harm if hits_for(spell) else "")
     if shape := spell.get("field"):
         return f"dark glass rises, {shape['long']:g} meters long, and stays {shape['stays']:g} seconds"
     if spell["element"] == "ghost":

@@ -85,7 +85,7 @@ WISHES = [Wish(re.compile(rf"\b(?:{said})(?![\w'])", re.I), *rest) for said, *re
      r"|gets?|attacks?)(?:\s+(?:near\w*|close|me))?", "start by itself", "It starts when you press its key."),
 )]
 NAMED = {"ice": "ice", "fire": "fire", "lightning": "lightning", "dark": "dark glass", "ghost": "a ghost ship",
-         "stone": "stone", "water": "water", "wind": "wind", "poison": "poison", "arcane": "arcane", "light": "light"}
+         "stone": "stone", "thing": "a model", "water": "water", "wind": "wind", "poison": "poison", "arcane": "arcane", "light": "light"}
 # Words that also say how something else looks or where it is, so alone they don't ask for a second element.
 ALSO = re.compile(r"\b(?:light|air|sun|earth|cold|dark(?!\s+(?:magic|glass|energy))\w*|shadow\w*|water|storm"
              r"|shock|burn\w*|freez\w*"
@@ -110,6 +110,12 @@ DOES = {
              r"|smash\w*|charg\w*|goes|through|glow\w*|colou?r\w*|red|crimson|orange|yellow|gold(?:en)?|green|turquoise|teal"
              r"|blue|purple|violet|pink|white|silver|gr[ae]y|black|swift\w*|speedy|knots?|mph|kmh|kph|hour|pirate\w*|old|height|size|sea|sinks?|disappear\w*|vanish\w*|rise\w*",
 }
+DOES["thing"] = (
+    r"crush\w*|smash\w*|flatten\w*|squash\w*|drop\w*|plummet\w*|plung\w*|crash\w*|charg\w*|driv\w*|run\w*|rush\w*"
+    r"|rac\w*|roll\w*|ram\w*|slid\w*|ris\w*|rais\w*|burst\w*|emerg\w*|erupt\w*|sprout\w*|grow\w*|tumbl\w*|spin\w*"
+    r"|swing\w*|slam\w*|heav\w*|weigh\w*|hurl\w*|hurtl\w*|toss\w*|fling\w*|lob\w*|div\w*|swoop\w*|bur(?:y|ies)|sail\w*"
+    r"|gallop\w*|earth|heavens?|through|solid|burn\w*|ghost\w*|ice|icy|fire|fiery|stone|breaks?|breaking|stab\w*|slic\w*"
+    r"|lift\w*|circle|straight|hard\w*|pierc\w*|jump\w*|leap\w*|knock\w*|push\w*")
 TALK = re.compile(
     r"\b(?:kills?|killing|every(?:one|body)|who\w*|whatever|i\'(?:m|ve|ll|d)|costs?|builds?|strong\w*|weak\w*|fast\w*|slower|doing|done|moments?|instant\w*|letters?|move\w*"
     r"|destroy\w*|defeat\w*|hurt\w*|wound\w*|harm\w*|dies?|dead|fight\w*|battle|combat|deal\w*|deals|tak\w*"
@@ -128,7 +134,7 @@ TALK = re.compile(
     r"|send|sends|sending|rapid\w*"
     r"|person|someone|somebody|anybody|anyone|body|bodies|head|heads|chest|face|be|been|being|let|lets|name|title"
     r"|here|how|why|minus|plus|per"
-    r"|percent|half|full|keyboard|click|time|version|way|ways|bad|evil|enemy's|level|amount|number|keep\w*|both"
+    r"|percent|half|full|hard\w*|keyboard|click|time|version|way|ways|bad|evil|enemy's|level|amount|number|keep\w*|both"
     r"|either|lose\w*|loses"
     r"|away|down|up|back|bottom|high|low|long|short|wide|narrow|thick|thin|thousand|hundred|dozen|couple|pair"
     r"|barrage|volley|salvo|swarm"
@@ -140,5 +146,7 @@ SETS = {
     "ghost": "I can set how tall and fast it is, its color, how bright and loud it is, how hard it hits, how far it "
              "sails, the key and the wait between two casts.",
 }
+SETS["thing"] = ("I can set which model it is, its size, how it comes, what it's made of, how many there are, how hard "
+                 "they hit, their speed and sound, the key and the wait between two casts.")
 SETS_USUAL = ("I can set how many there are, how hard they hit, how far they go, the key, the wait between two casts, "
               "and their color, brightness, size, speed, trail, light and sound.")

@@ -18,8 +18,8 @@ import { SpellLookEditor } from "./SpellLookEditor";
 import "../Editor.css";
 import "./SpellsPanel.css";
 
-const NAMES: Record<Element, string> = { ice: "Ice", fire: "Fire", lightning: "Lightning", stone: "Stone", dark: "Dark glass", ghost: "Ghost ship" };
-const WHAT: Record<Element, string> = { ice: "Slows and freezes", fire: "Burns on", lightning: "Stops for a moment", stone: "Throws an enemy back", dark: "Blinds enemies", ghost: "Runs an enemy down" };
+const NAMES: Record<Element, string> = { ice: "Ice", fire: "Fire", lightning: "Lightning", stone: "Stone", dark: "Dark glass", ghost: "Ghost ship", thing: "A model" };
+const WHAT: Record<Element, string> = { ice: "Slows and freezes", fire: "Burns on", lightning: "Stops for a moment", stone: "Throws an enemy back", dark: "Blinds enemies", ghost: "Runs an enemy down", thing: "Drops anything you have" };
 const MOVE: Record<Moves, string> = {
   stream: "One after the other", drill: "In a spiral", lob: "In a high arc", swarm: "In wide curves", around: "From all around the enemy", rise: "Out of the ground", row: "Side by side",
 };

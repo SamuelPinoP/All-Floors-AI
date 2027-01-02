@@ -15,6 +15,7 @@ from typing import Any, NamedTuple
 from app.services.designs import MAX_ROUNDS, NoDesign
 from app.services.spell_helpers import MOST_HELPERS, Helper, called, resized, whole
 from app.services.spell_looks import HAS
+from app.services.spell_things import MOST_THINGS, Thing, is_called, large, named_for, scaled
 from app.services.spells import (
     FALLING, FREE, MOST_AT_ONCE, ONLY_YOU, PLAIN, SHIP_SPEED, USUAL, FieldShape, Spell, complete_part, usual_damage,
 )
@@ -50,6 +51,8 @@ class Plan(NamedTuple):
     look: dict[str, float] = {}
     # Something else that comes with the same press, and the share of the harm that it does.
     more: tuple[dict[str, Any], float] | None = None
+    # What a model is made of, where that is part of the design.
+    shown: str = ""
 
 
 # fmt: off
@@ -127,6 +130,33 @@ _PLANS = (
     Plan("Rising dark", "Low before you, and higher towards the far end", "dark", "rising"),
     Plan("Dark hall", "A high middle with a low side on each hand", "dark", "hall"),
 )
+# How a model gets to the enemy (#434). `moves` is how it goes.
+_SENDS = (
+    Plan("From the sky", "{who} drop{s} onto the enemy from high above", "thing", "fall", "fall", 1),
+    Plan("Thrown", "{who} hang{s} beside you, then fl{y} at the enemy", "thing", "throw", count=1),
+    Plan("Out of the ground", "{who} break{s} out of the ground under the enemy", "thing", "rise", count=1),
+    Plan("Head-on", "{who} charge{s} through everyone between you and the enemy", "thing", "drive", count=1),
+    Plan("A rain of them", "{who} drop from the sky, one soon after the other", "thing", "fall", "fall", 6, 0.6),
+    Plan("A volley", "{who} fly at the enemy from around your shoulders", "thing", "throw", count=5, size=0.55),
+    Plan("A stampede", "{who} charge side by side, through everyone on their way", "thing", "drive", count=3, size=0.8),
+    Plan("A thicket", "{who} break out of the ground all around the enemy", "thing", "rise", count=5, size=0.65),
+    Plan("Colossal", "{who} fall{s} from the sky, slow and with a deep sound", "thing", "fall", "fall", 1, 2.2, 0.7,
+         look={"pitch": 0.7, "loud": 1.3}),
+    Plan("Pale ghost", "{who} glide{s} through everyone between you and the enemy", "thing", "drive", count=1,
+         size=1.3, shown="ghost"),
+    Plan("Red hot", "{who} fall{s} from the sky with flames around {it}", "thing", "fall", "fall", 1, shown="fire"),
+    Plan("Burning throw", "{who} fl{y} at the enemy with flames behind {it}", "thing", "throw", count=1, shown="fire"),
+    Plan("Ice statue", "{who} break{s} out of the ground under the enemy", "thing", "rise", count=1, size=1.2,
+         shown="ice"),
+    Plan("Falling ice", "{who} drop{s} from the sky and shatter{s}", "thing", "fall", "fall", 1, shown="ice"),
+    Plan("Stone statue", "{who} break{s} out of the ground under the enemy", "thing", "rise", count=1, size=1.2,
+         shown="stone"),
+    Plan("Falling ghost", "{who} sink{s} out of the sky onto the enemy", "thing", "fall", "fall", 1, 1.3, 0.8,
+         shown="ghost"),
+    Plan("Burning run", "{who} charge{s} through everyone on the way, with flames behind {it}", "thing", "drive", count=1,
+         shown="fire"),
+    Plan("Cold throw", "{who} fl{y} at the enemy and shatter{s}", "thing", "throw", count=1, shown="ice"),
+)
 # How somebody comes whom a spell calls, and how the player gets where the spell lands.
 _CALLS = (
     Plan("Out of the ground", "Rocks break out of the ground, with {who} between them", "stone", "rise", count=7,
@@ -192,6 +222,18 @@ _LIKE = (
     ("brighter, with longer trails", "Bright", {"bright": 1.5, "light": 1.7, "trail": 1.8}),
     ("with a softer light and less noise", "Soft", {"loud": 0.55, "bright": 0.7, "light": 0.6, "trail": 0.7}),
 )
+# The same way for a model, when everything else about it was said.
+_PACES = (
+    ("Slow", "slower, with a deeper sound", {"speed": 0.6, "pitch": 0.75}),
+    ("Swift", "much faster, with a sharper sound", {"speed": 1.7, "pitch": 1.2}),
+    ("Loud", "with a much deeper and louder sound", {"loud": 1.6, "pitch": 0.65}),
+    ("Huge", "nearly twice as large", {"size": 1.8}), ("Small", "half as large, and faster", {"size": 0.5, "speed": 1.4}),
+)
+# What else can be different about a model that somebody liked.
+_LIKE_A_THING = (
+    ("as a pale ghost", "Ghostly", {"shown": "ghost"}), ("made of ice", "Frozen", {"shown": "ice"}),
+    ("with flames around it", "Burning", {"shown": "fire"}), ("made of stone", "Stone", {"shown": "stone"}),
+)
 # The same for somebody that a spell calls: how many, and the size, health, harm and pace next to theirs.
 _ALIKE = (
     ("Huge", "much larger and stronger", 1, 1.7, 2.0, 1.7, 0.85),
@@ -221,12 +263,15 @@ WISHES = {
 # fmt: on
 
 
-def recipe_of(spell: Spell, notes: tuple[str, ...] = (), free: bool = False, anybody: bool = False) -> Recipe:
-    """What a sentence asked for. `free` when it didn't say what the spell is made of, and `anybody` when it calls
-    somebody without saying who."""
+def recipe_of(
+    spell: Spell, notes: tuple[str, ...] = (), free: bool = False, anybody: bool = False, about: tuple[str, ...] = ()
+) -> Recipe:
+    """What a sentence asked for. `free` when it didn't say what the spell is made of, `anybody` when it calls
+    somebody without saying who, and `about` is what it said of a model: its size, how it goes and what it's of."""
     kept = spell.model_dump(exclude_none=True, exclude={"id"})
     said = [part for part in ("count", "way", "moves", "damage", "name", "key", "tall") if kept.get(part) is not None]
     said += [] if free else ["element"]
+    said += about
     said += [part for part, value in (kept.get("look") or {}).items() if value != PLAIN[part]]
     if kept.get("speed") not in (None, SHIP_SPEED) and "speed" not in said:
         said.append("speed")
@@ -269,6 +314,8 @@ def _only_you(kept: dict[str, Any]) -> bool:
 
 def _plans(recipe: Recipe) -> tuple[Plan, ...]:
     """The ways that fit what it's for."""
+    if recipe.spell["element"] == "thing":
+        return _SENDS
     if not _mine(recipe.spell):
         return _PLANS
     return _CALLS if _call(recipe.spell) else _JUMPS if any(
@@ -324,6 +371,11 @@ def _fits(recipe: Recipe, plan: Plan) -> bool:
     kept, said = recipe.spell, recipe.said
     if "element" in said and plan.element != kept["element"] or plan.element == "dark" and kept["element"] != "dark":
         return False
+    if plan.element == "thing":
+        return not (
+            "goes" in said and plan.moves != kept["thing"]["goes"] or "shown" in said and plan.shown
+            # Six of them are another design only when nobody said how many, or how hard each one hits.
+            or plan.count != _count(recipe, plan.count) or plan.size > 2 and "size" in said)
     if plan.element in ("dark", "ghost"):
         # Something else with it would do more than what was asked for.
         if plan.more and (kept.get("more") or kept.get("does")):
@@ -364,7 +416,12 @@ def _design(recipe: Recipe, plan: Plan, name: str, says: str, *changes: dict[str
     spell: dict[str, Any] = {part: kept[part] for part in ("key", "aim", "reach", "cooldown", "does", "more", "after")
                              if part in kept}
     spell |= {"element": element, "name": kept.get("name") or name}
-    if element == "dark":
+    if element == "thing":
+        made, says = _thing(recipe, plan, says, changes)
+        spell |= made
+        spell["name"] = kept.get("name") or named_for(made["thing"], made["count"])
+        look = _look(recipe, element, {"speed": plan.speed, **plan.look}, *changes)
+    elif element == "dark":
         spell["field"] = {**FieldShape().model_dump(), **(kept.get("field") or {})}
         if "form" not in recipe.said:
             spell["field"]["form"] = plan.moves
@@ -409,6 +466,27 @@ def _design(recipe: Recipe, plan: Plan, name: str, says: str, *changes: dict[str
             "spell": {**made.model_dump(exclude_none=True), **_whole(made)}}
 
 
+def _thing(recipe: Recipe, plan: Plan, says: str, changes: tuple[dict[str, Any], ...]) -> tuple[dict[str, Any], str]:
+    """The model that a design sends, and what its card says of it."""
+    kept, thing = recipe.spell, Thing.model_validate(recipe.spell["thing"])
+    mood = _MOODS[recipe.mood][1] if recipe.mood else {}
+    times, many, shown = plan.size, 1.0, plan.shown
+    for change in (*changes, mood):
+        times, many, shown = times * change.get("size", 1), many * change.get("count", 1), change.get("shown", shown)
+    count = min(MOST_THINGS, _count(recipe, round(max(plan.count, 2 if many > 1 else 1) * many)))
+    thing = scaled(thing, 1 if "size" in recipe.said else times)
+    thing = thing.model_copy(update={
+        "goes": plan.moves, "shown": shown if shown and "shown" not in recipe.said else thing.shown})
+    whole, one = thing.saved(), count == 1
+    for mark, text in (("{who}", is_called(whole, count)), ("{s}", "s" if one else ""), ("{y}", "ies" if one else "y"),
+                       ("{it}", "it" if one else "them")):
+        says = says.replace(mark, text)
+    if kept.get("aim") == "look":
+        says = says.replace("the enemy", "the spot you look at")
+    return {"thing": whole, "count": count, "damage": kept["damage"] if "damage" in recipe.said else usual_damage(count),
+            }, f"{says}. {large(whole)[0].upper()}{large(whole)[1:]}"
+
+
 def _whole(spell: Spell) -> dict[str, Any]:
     """Everything that the studio needs to draw it, before it's in a world."""
     more = [complete_part(part, None) for part in spell.more or []]
@@ -433,7 +511,7 @@ def fresh(recipe: Recipe, rng: random.Random) -> list[Design]:
         out = _weights(recipe, chosen or _own(recipe))
     else:
         # One that was shown before comes back with something else about it.
-        other = rng.sample(ways := _ways(recipe, _MEASURES if chosen[0].element == "dark" else _WEIGHTS[1:]), len(ways))
+        other = rng.sample(ways := _ways(recipe, _others(chosen[0])), len(ways))
         out = [_other(recipe, plan, *other[at % len(other)]) if plan.name in recipe.seen and other
                else _design(recipe, plan, plan.name, plan.says) for at, plan in enumerate(chosen)]
     out = [_comes(recipe, design, at, rng) for at, design in enumerate(out)]
@@ -447,12 +525,15 @@ def _expected(recipe: Recipe, plans: list[Plan]) -> list[Plan]:
     if _only_you(recipe.spell) and "element" not in recipe.said:
         return sorted(plans, key=lambda plan: plan.element != recipe.spell["element"])[:1]
     return [plan for plan in plans if plan.element == recipe.spell["element"]
-            and (plan.element in ("dark", "ghost") or plan.way == (recipe.spell.get("way") or usual.way))][:1]
+            and (plan.element in ("dark", "ghost") or plan.way == (recipe.spell.get("way") or usual.way)
+                 or plan.element == "thing" and plan.moves == recipe.spell["thing"]["goes"])][:1]
 
 
 def _own(recipe: Recipe) -> list[Plan]:
     """The sentence itself as a plan."""
     kept, element = recipe.spell, recipe.spell["element"]
+    if element == "thing":
+        return [next(plan for plan in _SENDS if plan.moves == kept["thing"]["goes"] and not plan.shown)]
     usual = USUAL[element]
     moves = (kept.get("field") or {}).get("form", "wall") if element == "dark" else kept.get("moves") or "fan"
     plan = next((plan for plan in _plans(recipe) if plan.element == element and plan.moves == moves and (
@@ -465,14 +546,21 @@ def _ways(recipe: Recipe, ways: Any) -> list[tuple[str, str, dict[str, float]]]:
     can = _can(recipe.spell["element"]) if "element" in recipe.said else _can("ice") & _can("lightning")
     return [(name, says, change) for name, says, change in ways
             if any(part in can and part not in recipe.said for part in change)
+            # Nobody who said how large a model is gets one of another size.
+            and not ("size" in change and "size" in recipe.said and ways is _PACES)
             # Nothing makes a rock shine.
             and ("light" in can or "light" not in change)]
+
+
+def _others(plan: Plan) -> Any:
+    """What can be different when the way stays the same."""
+    return {"dark": _MEASURES, "thing": _PACES}.get(plan.element, _WEIGHTS[1:])
 
 
 def _can(element: str) -> set[str]:
     if element == "dark":
         return {"long", "wide", "high", "darkness"}
-    return {*HAS[element], *(("size", "speed") if element == "ghost" else ())}
+    return {*HAS[element], *(("size", "speed") if element in ("ghost", "thing") else ())}
 
 
 def _other(
@@ -492,7 +580,7 @@ def _other(
 def _weights(recipe: Recipe, plans: list[Plan]) -> list[Design]:
     """Every plan that is left, and the same ones lighter and heavier until there are four."""
     out = [_design(recipe, plan, plan.name, plan.says) for plan in plans]
-    ways = _ways(recipe, _MEASURES if plans[0].element == "dark" else _WEIGHTS[1:])
+    ways = _ways(recipe, _others(plans[0]))
     for at in range(COUNT * 2):
         if len(out) >= COUNT or not ways:
             break
@@ -522,7 +610,12 @@ def alike(recipe: Recipe, design: Design, rng: random.Random) -> list[Design]:
     else:
         fixed = {*recipe.said, *(("count",) if "damage" in recipe.said or recipe.spell.get("does") else ())}
         free = (_can(plan.element) | ({"count"} if plan.element != "ghost" else set())) - fixed
-        ways = [(name, says, change) for says, name, change in _LIKE if next(iter(change)) in free]
+        ways = [(name, says, change) for says, name, change in _LIKE if next(iter(change)) in free
+                and (plan.element != "thing" or "count" in change)]
+        ways += _ways(recipe, _PACES) if plan.element == "thing" else []
+        if plan.element == "thing" and "shown" not in recipe.said:
+            ways += [(name, says, change) for says, name, change in _LIKE_A_THING
+                     if change["shown"] != design["spell"]["thing"]["shown"]]
     if not ways:
         raise NoDesign("The sentence fixed everything about it, so there is nothing left to change. Pick it, "
                        "and change it in Spells.")
@@ -576,6 +669,10 @@ def changed(
             recipe.said = list(dict.fromkeys([*recipe.said, part]))
     if "field" in now and now["field"] != was.get("field"):
         recipe.spell["field"] = now["field"]
+    if "thing" in now and now["thing"] != was.get("thing"):
+        recipe.spell["thing"] = now["thing"]
+        recipe.said = list(dict.fromkeys([*recipe.said, *(
+            part for part in ("size", "goes", "shown") if now["thing"][part] != was["thing"][part])]))
     words = message.strip().rstrip(".!")
     return {"title": words[:1].upper() + words[1:40], "designs": out}
 

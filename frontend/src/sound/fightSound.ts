@@ -1,7 +1,9 @@
 import type { Happening } from "../engine/fight";
-import { sideOf, type Ear } from "./hearing";
+import { sideOf, stuffOf, type Ear } from "./hearing";
+import type { SceneObject } from "../types";
 import type { FoeVoice } from "../engine/parts";
 import { chance } from "../engine/spells";
+import type { Thing } from "../engine/things";
 import type { Shot, THROATS } from "./recordings";
 import type { WorldSound } from "./worldSound";
 
@@ -15,6 +17,24 @@ const AT_ONCE = 3;
 
 /** Something heavy that came down: a foot, or a stone of a golem that falls apart. `hard` is how hard, from 0 to 1. */
 type Thud = { at: { x: number; z: number }; hard: number };
+
+/** A model that a spell sends. The larger it is, the deeper it sounds. */
+function hearThing(what: "forms" | "leaves" | "lands" | "rams", thing: Thing, share: number, own: number, play: (name: Shot, loud: number, pitch: number) => void) {
+  const deep = Math.min(1.35, Math.max(0.5, (2 / Math.max(...thing.size)) ** 0.35)) * own, light = Math.min(1, 0.35 + Math.max(...thing.size) * 0.18) * share, { goes, shown } = thing;
+  if (what === "forms") {
+    play("ice-form", 0.55 * share, shown === "fire" ? 0.5 : 0.7 * deep);
+    if (goes === "rise") play("golem-step", light, 0.6 * deep);
+    return;
+  }
+  if (what === "leaves") return play("golem-swing", light, (goes === "fall" ? 0.7 : goes === "drive" ? 0.55 : 1) * deep);
+  // Whatever it's made of is heard, and then its weight. What ran has hit already.
+  if (what === "lands" && goes === "drive") return;
+  play("golem-slam", 1.15 * light, 1.1 * deep);
+  if (shown === "ghost") return play("ice-burst", 0.7 * light, 0.6 * deep);
+  play(shown === "stone" || shown === "ice" ? "knock-stone" : `knock-${stuffOf({ ...thing.body, label: thing.label } as unknown as SceneObject)}`, 1.1 * light, 0.85 * deep);
+  if (shown === "ice") play("ice-break", light, deep);
+  if (shown === "fire") play("fire-hit", 0.8 * light, deep);
+}
 
 /** What a fight sounds like. */
 export class FightSound {
@@ -45,6 +65,7 @@ export class FightSound {
           else { at("golem-slam", x, z, 1.2, 0.8); at("ice-burst", x, z, 1, 0.6); }
           continue;
         }
+        if (element === "thing" || spell.thing) { if (spell.thing) hearThing(event.what, spell.thing, share, own, (name, loud, pitch) => at(name, x, z, loud, pitch)); continue; }
         // It grinds as it comes out of the ground, and cracks where it breaks.
         if (element === "stone") {
           if (event.what === "forms") { at("golem-step", x, z, 1.1 * share, 0.7 * own); at("knock-stone", x, z, 0.5 * share, 0.6 * own); }
@@ -58,7 +79,7 @@ export class FightSound {
         else at(`${element}-hit`, x, z, 1.1 * share, own);
       } else if ("cast" in event) {
         const { cast: { bolts, goal, spell: { element } } } = event, much = Math.min(1.1, 0.5 + bolts.length / 34);
-        if (element === "ghost") continue;
+        if (element === "ghost" || element === "thing") continue;
         if (element === "dark") { if (event.what === "cast") this.sound.play("ice-frost", 0.6 * voice.loud, 0, 0.55 * voice.pitch); }
         else if (event.what === "cast") { if (element === "ice") this.sound.play("ice-frost", 0.55 * voice.loud, 0, 1.2 * voice.pitch); else if (element === "lightning") at("bolt-charge", goal[0], goal[2], 0.9); }
         else if (element === "stone") at("golem-fall", goal[0], goal[2], 0.55 * much, 1.3);

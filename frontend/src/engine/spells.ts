@@ -1,5 +1,6 @@
 import type { FieldShape } from "./fields";
 import type { FoeVoice } from "./parts";
+import { THING, timed, type Thing } from "./things";
 
 /** One thing that a part of a spell does, and to whom. `Effect` in `backend/app/services/spells.py` checks it. */
 export interface Effect {
@@ -29,7 +30,7 @@ export interface Helper {
   /** How it goes for an enemy: it runs up to it, shoots arrows, or casts from where it stands. */
   fights: "close" | "arrows" | "ice" | "fire" | "lightning" | "stone";
 }
-/** One thing that a spell sends out: shards, balls, bolts, a field or a ship. */
+/** One thing that a spell sends out: shards, balls, bolts, a field, a ship or a model. */
 export interface SpellPart {
   element: Element;
   /** Thrown from around the caster, or falling from the sky. */
@@ -47,6 +48,8 @@ export interface SpellPart {
   /** How fast it sails, in metres per second, and the colour it glows in. */
   speed?: number;
   color?: string;
+  /** Only for a spell that sends a model. */
+  thing?: Thing;
   /** How it looks and sounds, where that isn't what its kind looks and sounds like by itself. */
   look?: SpellLook;
   /** What it does and to whom, instead of what its kind does by itself. */
@@ -98,7 +101,7 @@ export const PLAIN_LOOK: Readonly<SpellLook> = { color: null, bright: 1, size: 1
 /** What a ghost ship glows in when nobody chose a colour. */
 export const SHIP_COLOR = "#91ffed";
 
-export const ELEMENTS = ["ice", "fire", "lightning", "stone", "dark", "ghost"] as const;
+export const ELEMENTS = ["ice", "fire", "lightning", "stone", "dark", "ghost", "thing"] as const;
 export type Element = (typeof ELEMENTS)[number];
 export type V3 = [number, number, number];
 /** One after the other, winding around one line, in a high arc, in wide curves from everywhere, from all around the enemy, out of the ground, or side by side.
@@ -128,6 +131,7 @@ export const TIMING: Record<Element, Timing> = {
   stone: { first: 0.12, forming: 0.5, grows: 0.72, holds: 0.55, leaving: 0.8, speed: 25, ends: 0.3 },
   dark: { first: 0.2, forming: 0, grows: 0.2, holds: 0, leaving: 0.3, speed: 30, ends: 0.9 },
   ghost: { first: 0.25, forming: 0, grows: 1.5, holds: 0.15, leaving: 0, speed: 13, ends: 1.4 },
+  thing: THING,
 };
 /** How long a ghost ship is for its height. */
 export const SHIP_LONG = 1.25;
@@ -172,7 +176,7 @@ export function layOut(spell: Pick<Spell, "element" | "way" | "count" | "moves">
   // They don't leave one by one from left to right: that would look like a machine.
   const order = Array.from({ length: count }, (_, i) => i).sort((a, b) => chance(a, seed + 3) - chance(b, seed + 3)), rank = new Array<number>(count);
   order.forEach((index, place) => { rank[index] = place; });
-  return Array.from({ length: count }, (_, index): Bolt => {
+  const bolts = Array.from({ length: count }, (_, index): Bolt => {
     const roll = (k: number) => chance(index + 1, seed + k * 7.3), share = count === 1 ? 0.5 : index / all;
     // A wide fan over head and shoulders, in as many rows as it takes.
     const rows = Math.min(3, Math.ceil(count / 9)), row = index % rows, angle = (share - 0.5) * Math.PI * Math.min(1.12, 0.3 + count * 0.07) + (roll(1) - 0.5) * 0.10;
@@ -195,6 +199,7 @@ export function layOut(spell: Pick<Spell, "element" | "way" | "count" | "moves">
     }
     return moves ? arrange(bolt, moves, { share, rank: rank[index] / all, count, falls, ready, roll }) : bolt;
   });
+  return spell.element === "thing" ? timed(bolts) : bolts;
 
   /** Another place to wait, another moment to leave and another way there. */
   function arrange(bolt: Bolt, how: Moves, { share, rank: later, count: many, falls: above, ready: set, roll }: { share: number; rank: number; count: number; falls: boolean; ready: number; roll: (k: number) => number }): Bolt {

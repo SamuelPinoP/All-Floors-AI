@@ -4,6 +4,7 @@ import { AFAR, Ally, bodyOf, COMES, GETS_UP, GOES, MINDS, SEES, STRAYS } from ".
 import type { FoeAttack } from "./parts";
 import { ATTACKS, FROM, RESTS, Foe } from "./foes";
 import { Puppet } from "./puppet";
+import { actsAs, moveThing, reachOf } from "./things";
 import { chance, HANDS, layOut, moveBolt, moveShip, movesOf, partsOf, TIMING, unit, type Bolt, type Caster, type Effect, type Spell, type V3 } from "./spells";
 
 export type Spot = readonly [x: number, z: number];
@@ -52,6 +53,8 @@ export type Happening =
   /** A spell took the player from one place to another. */
   | { what: "jumps"; from: V3; to: V3; spell: Spell }
   | { what: "forms" | "leaves" | "lands"; cast: Cast; bolt: Bolt }
+  /** Something that runs over the ground hits somebody on its way. */
+  | { what: "rams"; cast: Cast; bolt: Bolt; foe: Foe }
   | { what: "notices" | "swings" | "slams" | "freezes" | "thaws" | "burns" | "stuns" | "blinds" | "sees" | "falls"; foe: Foe }
   | { what: "strikes" | "hits" | "sinks" | "rises"; ally: Ally }
   | { what: "opens" | "closes"; field: Field }
@@ -78,6 +81,8 @@ export const STUNNED = 1.6;
 export const SLEEPS = 6;
 /** What a rock does: how hard it knocks an enemy back, the fastest that one as tall as a golem stumbles, both in metres a second, and for how many seconds. */
 export const KNOCK = 1.8, STUMBLES = 3.4, REELS = 0.85;
+/** What a spell does by itself. A model does what it's made of. */
+const acts = ({ element, thing }: Spell) => (thing ? actsAs(thing) : element);
 /** Seconds after darkness until an enemy sees again. */
 const SEES_AFTER = 0.6;
 /** Seconds a beaten enemy lies about before it's gone. */
@@ -301,6 +306,11 @@ export class Fight {
       const before = bolt.state;
       if (before === "landed") continue;
       if (spell.element === "ghost") moveShip(bolt, spell.tall ?? 6, cast.time, caster, cast.goal, spell.speed, cast.part % 2 === 1);
+      else if (spell.thing) {
+        const [x, , z] = bolt.at;
+        moveThing(bolt, { thing: spell.thing, look: spell.look }, cast.time, caster, cast.goal, target, this.place.height);
+        if (spell.thing.goes === "drive" && bolt.state !== "forms") this.ram(cast, bolt, x, z);
+      }
       else {
         if (by && before !== "flies") by.to[bolt.index] = this.meets(cast, bolt);
         moveBolt(bolt, spell, cast.time, caster, by ? by.to[bolt.index] : this.hits(cast, bolt), cast.goal[1]);
@@ -325,15 +335,66 @@ export class Fight {
 
   private land(cast: Cast, bolt: Bolt) {
     this.happened.push({ what: "lands", cast, bolt });
+    if (cast.spell.thing) return this.drop(cast, bolt);
     if (cast.by) return this.touches(bolt.at, cast.spell.damage, bolt.way, cast.spell.element === "stone" ? 6 : 2.5);
-    const { target, spell } = cast, [x, , z] = bolt.at, { does } = spell;
+    const { target } = cast, [x, , z] = bolt.at;
     // Aimed at a spot, it touches whoever stands where it lands.
     const touched = target ? [target] : this.foes.filter(({ live, foe }) => live.shown && Math.hypot(foe.x - x, foe.z - z) < foe.wide * 0.5 + 0.5).map(({ foe }) => foe);
-    for (const foe of touched) {
-      if (foe.beaten) continue;
-      if (!does) this.usual(foe, spell, bolt);
-      else for (const effect of does) if (effect.whom === "enemies" || effect.whom === "everyone") this.affect(foe, effect, 1, bolt.way, spell);
+    for (const foe of touched) this.deal(foe, cast, bolt);
+    this.gives(cast, bolt);
+  }
+
+  /** What a hit does to an enemy. */
+  private deal(foe: Foe, { spell }: Cast, bolt: Bolt) {
+    if (foe.beaten) return;
+    if (!spell.does) this.usual(foe, spell, bolt);
+    else for (const effect of spell.does) if (effect.whom === "enemies" || effect.whom === "everyone") this.affect(foe, effect, 1, bolt.way, spell);
+  }
+
+  /** A model comes down, or out of the ground, and hits whoever is in its way. One that ran has hit them already. */
+  private drop(cast: Cast, bolt: Bolt) {
+    const { target, spell } = cast, thing = spell.thing!, [x, , z] = bolt.at, reach = reachOf(thing), struck = this.rammed.get(bolt);
+    for (const { live, foe } of this.foes) {
+      if (!live.shown || foe.beaten || struck?.has(foe)) continue;
+      const dx = foe.x - x, dz = foe.z - z, away = Math.hypot(dx, dz);
+      if (foe !== target && (thing.goes === "drive" || away > reach * 0.85 + foe.wide * 0.5)) continue;
+      const way: V3 = away > 0.3 ? [dx / away, 0, dz / away] : [cast.ahead.x, 0, cast.ahead.z];
+      this.deal(foe, cast, { ...bolt, way });
+      // Nobody stays where something large stands now.
+      if (thing.goes !== "throw" && actsAs(thing) !== "ghost") this.clear(foe, way, reach * 0.8 + foe.wide * 0.5 - away);
     }
+    this.gives(cast, bolt);
+  }
+  private rammed = new WeakMap<Bolt, Set<Foe>>();
+
+  /** Whoever something runs into on its way from a spot is hit once, and thrown out of its way. */
+  private ram(cast: Cast, bolt: Bolt, fromX: number, fromZ: number) {
+    const thing = cast.spell.thing!, [wide, , deep] = thing.size, [x, , z] = bolt.at, [wx, , wz] = bolt.way, struck = this.rammed.get(bolt) ?? new Set<Foe>(), went = Math.hypot(x - fromX, z - fromZ);
+    this.rammed.set(bolt, struck);
+    for (const { live, foe } of this.foes) {
+      if (!live.shown || foe.beaten || struck.has(foe)) continue;
+      const dx = foe.x - x, dz = foe.z - z, along = dx * wx + dz * wz, across = dx * -wz + dz * wx;
+      if (Math.abs(across) > wide * 0.5 + foe.wide * 0.4 || along > deep * 0.5 + foe.wide * 0.3 || along < -went - deep * 0.5) continue;
+      struck.add(foe);
+      this.happened.push({ what: "rams", cast, bolt, foe });
+      const out = across < 0 ? -1 : 1, way: V3 = [wx * 0.8 - wz * out * 0.6, 0, wz * 0.8 + wx * out * 0.6];
+      this.deal(foe, cast, { ...bolt, way });
+      if (actsAs(thing) !== "ghost") this.clear(foe, way, 1.2 + wide * 0.4);
+    }
+  }
+
+  /** Throws an enemy so many metres aside. */
+  private clear(foe: Foe, way: V3, metres: number) {
+    if (metres <= 0 || foe.frozen > 0) return;
+    foe.reels = Math.max(foe.reels, REELS);
+    const fast = Math.min(11, metres * 3.3), had = Math.max(0, foe.push.x * way[0] + foe.push.z * way[2]), more = Math.max(0, fast - had);
+    foe.push.x += way[0] * more;
+    foe.push.z += way[2] * more;
+  }
+
+  /** What a hit gives to those who aren't enemies. */
+  private gives(cast: Cast, bolt: Bolt) {
+    const { spell: { does } } = cast, [x, , z] = bolt.at;
     // What is meant for the player reaches them wherever they are. What is for everyone has to come down near them.
     const first = cast.bolts.filter(({ state }) => state === "landed").length === 1;
     for (const effect of does ?? []) {
@@ -400,7 +461,7 @@ export class Fight {
   }
 
   /** How hard a part shakes whoever it hits. */
-  private force = ({ element }: Spell) => (element === "fire" ? 2.6 : element === "lightning" ? 1.8 : element === "ghost" ? 6 : element === "stone" ? 3.2 : 1.1);
+  private force = ({ element, thing }: Spell): number => (thing ? Math.min(9, 3 + reachOf(thing) * 1.5) : element === "fire" ? 2.6 : element === "lightning" ? 1.8 : element === "ghost" ? 6 : element === "stone" ? 3.2 : 1.1);
 
   /** One of the things that an effect does. `share` is the part of a second that a field has had for it, or 1 for a hit. */
   private affect(foe: Foe, { what, much, lasts }: Effect, share: number, way: V3, spell: Spell | null) {
@@ -415,7 +476,7 @@ export class Fight {
       much = Math.min(much, inside ? room / Math.max(1e-6, share * 7) : room);
     }
     this.tell(what, foe, way);
-    if (what === "damage") this.hurt(foe, much * share * foe.through(spell?.element), way, spell ? this.force(spell) : 0);
+    if (what === "damage") this.hurt(foe, much * share * foe.through(spell ? acts(spell) : undefined), way, spell ? this.force(spell) : 0);
     else if (what === "heal") foe.health = Math.min(foe.full, foe.health + much * share);
     else if (what === "sleep") {
       foe.sleeps = Math.max(foe.sleeps, lasts || SLEEPS);
@@ -423,7 +484,7 @@ export class Fight {
       foe.heard = null;
       if (foe.doing === "strike") foe.begin("rest");
     }
-    else if (what === "push" || what === "pull") { foe.push.x += way[0] * much * (inside ? share * 7 : 1); foe.push.z += way[2] * much * (inside ? share * 7 : 1); if (what === "push" && spell?.element === "stone") this.stagger(foe); }
+    else if (what === "push" || what === "pull") { foe.push.x += way[0] * much * (inside ? share * 7 : 1); foe.push.z += way[2] * much * (inside ? share * 7 : 1); if (what === "push" && spell && acts(spell) === "stone") this.stagger(foe); }
     else if (what === "slow") { foe.chill = Math.max(foe.chill, much); foe.iced = spell; }
     else if (what === "blind") foe.blind = Math.max(foe.blind, lasts || (inside ? SEES_AFTER : 4));
     else if (what === "burn") {
@@ -479,13 +540,14 @@ export class Fight {
 
   /** What each kind does by itself. */
   private usual(target: Foe, spell: Spell, bolt: Bolt) {
-    const through = target.through(spell.element);
+    const element = acts(spell), through = target.through(element);
     this.hurt(target, spell.damage * through, bolt.way, this.force(spell));
-    if (spell.element === "ice") {
-      target.chill = Math.min(1, target.chill + through / FREEZES);
+    if (element === "ice") {
+      // One large piece is as cold as many small ones.
+      target.chill = Math.min(1, Math.max(spell.thing ? 0.5 * through : 0, target.chill + through / FREEZES));
       target.iced = spell;
       target.burning = 0;
-    } else if (spell.element === "fire") {
+    } else if (element === "fire") {
       if (target.frozen) target.frozen = 1e-6;
       target.chill = 0;
       target.charred = Math.min(1, target.charred + 0.22 + spell.damage / target.full);
@@ -493,11 +555,11 @@ export class Fight {
       if (!target.burning) this.happened.push({ what: "burns", foe: target });
       target.burning = BURNS;
       target.lit = spell;
-    } else if (spell.element === "stone") {
+    } else if (element === "stone") {
       target.push.x += bolt.way[0] * KNOCK;
       target.push.z += bolt.way[2] * KNOCK;
       this.stagger(target);
-    } else if (spell.element === "ghost") {
+    } else if (element === "ghost") {
       // It carries whoever it hits along for a moment, further the faster it sails.
       const pace = (spell.speed ?? TIMING.ghost.speed) * (target.frozen ? 0.4 : 1.1);
       target.push.x += bolt.way[0] * pace;

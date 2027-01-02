@@ -10,9 +10,9 @@ const ATTACKS: Array<{ how: How; label: string }> = [
   { how: "strike", label: "Strikes close by" }, { how: "charge", label: "Runs at you" }, { how: "throw", label: "Throws or shoots from afar" }, { how: "cast", label: "Casts a spell" },
 ];
 const SPELLS = [{ value: "fire", label: "Fire" }, { value: "ice", label: "Ice" }, { value: "lightning", label: "Lightning" }, { value: "stone", label: "Rocks" }] as const;
-const NAMES: Record<Element, string> = { ice: "Ice", fire: "Fire", lightning: "Lightning", stone: "Stone", dark: "Dark glass", ghost: "Ghost ship" };
-/** Dark glass takes no health, so nobody is weak to it. */
-const HURTS = ELEMENTS.filter((element) => element !== "dark");
+const NAMES: Record<Element, string> = { ice: "Ice", fire: "Fire", lightning: "Lightning", stone: "Stone", dark: "Dark glass", ghost: "Ghost ship", thing: "Models" };
+/** Dark glass takes no health, so nobody is weak to it. A model hits like what it's made of. */
+const HURTS = ELEMENTS.filter((element) => element !== "dark" && element !== "thing");
 const THROWN = [{ value: "stone", label: "Stones" }, { value: "arrow", label: "Arrows" }] as const;
 const VOICES: Array<{ value: FoeVoice; label: string }> = [
   { value: "beast", label: "Growls like a beast" }, { value: "hiss", label: "Hisses like a snake" }, { value: "bird", label: "Screams like a bird" }, { value: "dead", label: "Groans like the dead" }, { value: "slime", label: "Gurgles like slime" },

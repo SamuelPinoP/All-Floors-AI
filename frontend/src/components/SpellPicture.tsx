@@ -11,6 +11,7 @@ const TONES: Record<Element, { light: string; body: string; shade: string; night
   stone: { light: "#e6ddd0", body: "#a79c8d", shade: "#5f554a", night: "#1f1a15" },
   dark: { light: "#d9cdf2", body: "#6f5f96", shade: "#2c2440", night: "#0a0811" },
   ghost: { light: "#d6fff5", body: "#3f9d92", shade: "#1d5a5c", night: "#06181b" },
+  thing: { light: "#dfe5ee", body: "#8b95a5", shade: "#444c5a", night: "#161a21" },
 };
 /** Where each rock of the picture is, how large, and how far it's turned. */
 const ROCKS = [[22, 37, 0.95, -18], [45, 25, 1.35, 12], [54, 46, 0.7, 40]] as const;
@@ -51,6 +52,14 @@ function Drawing({ element, tone }: { element: Element; tone: (typeof TONES)["ic
   if (element === "dark") return <>{[[15, 20, 0.95], [25, 16, 0.85], [35, 12, 0.8]].map(([x, y, thick]) => (
     <path key={x} d={`M${x} ${y + 6}L${x + 22} ${y}V${y + 38}L${x} ${y + 44}Z`} fill={tone.night} fillOpacity={thick} stroke={tone.light} strokeWidth="1.4" strokeLinejoin="round" />
   ))}<path d="M40 22L52 18.7V30L40 42Z" fill={tone.light} opacity="0.22" /></>;
+  // An anvil over the ground that cracks under it.
+  if (element === "thing") return <>
+    <path d="M20 8v9M32 5v9M45 8v9" stroke={tone.light} strokeWidth="1.8" strokeLinecap="round" opacity="0.5" />
+    <path d="M9 23h15v-3h32v9c-9 0-13 3-14 8 0 4 2 6 7 8v5H24v-5c5-2 7-4 7-8-1-5-9-8-22-14z" fill={tone.body} />
+    <path d="M24 20h32v3.4H24zM9 23h15v2.4H13z" fill={tone.light} />
+    <path d="M24 45h25v5H24zM35 37c0 4 2 6 7 8h7c-5-2-7-4-7-8 1-5 5-8 14-8v-3c-14 0-20 4-21 11z" fill={tone.shade} opacity="0.75" />
+    <path d="M10 56l9-3 5 4 9-4 7 4 8-4 6 4 8-2" fill="none" stroke={tone.body} strokeWidth="1.8" strokeLinejoin="round" />
+  </>;
   if (element === "ghost") return <g stroke={tone.light} strokeWidth="1.4" strokeLinejoin="round">
     <path d="M12 44c6 3 36 3 48-3-2 9-7 16-13 16H23c-6 0-10-6-11-13z" fill={tone.body} />
     <path d="M36 10v33M22 17v26M49 17v24" fill="none" />

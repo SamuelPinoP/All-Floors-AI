@@ -22,7 +22,7 @@ export function copiedName(name: string, spells: readonly Spell[]): string {
 }
 
 const THINGS: Record<Spell["element"], [one: string, many: string]> = {
-  ice: ["ice shard", "ice shards"], fire: ["fireball", "fireballs"], lightning: ["lightning bolt", "lightning bolts"], stone: ["rock", "rocks"], dark: ["field of dark glass", "fields of dark glass"], ghost: ["ghost ship", "ghost ships"],
+  ice: ["ice shard", "ice shards"], fire: ["fireball", "fireballs"], lightning: ["lightning bolt", "lightning bolts"], stone: ["rock", "rocks"], dark: ["field of dark glass", "fields of dark glass"], ghost: ["ghost ship", "ghost ships"], thing: ["model", "models"],
 };
 
 /** How they get there, after "12 ice shards". */

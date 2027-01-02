@@ -19,6 +19,9 @@ _NAMES = {
     "enemy": "stone_golem", "stone golem": "stone_golem", "golem": "stone_golem", "monster": "stone_golem",
     "foe": "stone_golem", "enemies": "stone_golem", "wraith": "wraith", "ghost": "wraith", "specter": "wraith",
     "phantom": "wraith",
+    "anvil": "anvil", "war hammer": "hammer", "hammer": "hammer", "warhammer": "hammer", "axe": "axe",
+    "battle axe": "axe", "sword": "sword", "spear": "spear", "anchor": "anchor", "bell": "bell",
+    "cannonball": "cannonball", "iron ball": "cannonball",
 }
 _HEAVY = {"crate": "crate", "crates": "crate", "box": "crate", "boxes": "crate", "barrel": "barrel",
           "barrels": "barrel", "ball": "ball", "balls": "ball"}

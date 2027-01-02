@@ -1273,6 +1273,21 @@ def _build_creature(
 
 GAME_PIECES = ("door", "platform", "coin", "button", "flag", "signpost", "block", "ball", "barrel", "golem",
                "wraith")
+# Things made of iron, each as boxes: where the middle of its foot is, and how wide, high and deep it is, in shares of
+# the whole. The studio models them in frontend/src/viewport/relics.
+RELICS: dict[str, tuple[tuple[str, float, float, float, float, float, float], ...]] = {
+    "anvil": (("body", 0.05, 0, 0, 0.5, 0.2, 1), ("body", 0.05, 0.2, 0, 0.28, 0.38, 0.6),
+              ("body", 0.08, 0.58, 0, 0.62, 0.42, 0.72), ("body", -0.36, 0.7, 0, 0.28, 0.24, 0.5)),
+    "hammer": (("trim", 0, 0, 0, 0.1, 0.8, 0.2), ("body", 0, 0.72, 0, 1, 0.28, 1)),
+    "axe": (("trim", 0, 0, 0, 0.07, 1, 0.5), ("body", 0.26, 0.62, 0, 0.48, 0.34, 0.5),
+            ("body", -0.26, 0.62, 0, 0.48, 0.34, 0.5)),
+    "sword": (("body", 0, 0, 0, 0.22, 0.76, 0.3), ("body", 0, 0.76, 0, 1, 0.04, 0.9), ("trim", 0, 0.8, 0, 0.12, 0.2, 0.5)),
+    "spear": (("body", 0, 0, 0, 1, 0.14, 0.4), ("trim", 0, 0.14, 0, 0.24, 0.86, 0.5)),
+    "anchor": (("body", 0, 0.05, 0, 0.12, 0.85, 0.24), ("body", 0, 0, 0, 0.7, 0.14, 0.24),
+               ("body", -0.42, 0.1, 0, 0.14, 0.25, 0.3), ("body", 0.42, 0.1, 0, 0.14, 0.25, 0.3),
+               ("trim", 0, 0.78, 0, 0.2, 0.07, 1)),
+    "bell": (("body", 0, 0, 0, 1, 0.18, 1), ("body", 0, 0.18, 0, 0.72, 0.62, 0.72), ("body", 0, 0.8, 0, 0.24, 0.2, 0.2)),
+}
 
 
 def _build_game_piece(
@@ -1369,6 +1384,14 @@ def _build_game_piece(
             turn = math.radians(-120 + index * 40)
             _box(solid, math.sin(turn) * w * 0.28, h * 0.845 + math.cos(turn) * h * 0.15, -d * 0.14,
                  w * 0.035, h * 0.05, d * 0.02, "#4a4d52", "trim")
+    elif archetype in RELICS:
+        for slot, x, y, z, wide, high, deep in RELICS[archetype]:
+            _box(solid, x * w, y * h, z * d, wide * w, high * h, deep * d, c[slot], slot)
+    elif archetype == "cannonball":
+        for index in range(6):
+            low, high = math.pi * index / 6, math.pi * (index + 1) / 6
+            _cylinder(solid, 0, h * (1 - math.cos(low)) / 2, 0, w / 2 * math.sin(low), w / 2 * math.sin(high),
+                      h * (math.cos(low) - math.cos(high)) / 2, body, 14, "body")
     else:
         _box(solid, 0, 0, 0, w, h * 0.94, d, body, "body")
         _box(solid, 0, h * 0.94, 0, w * 0.94, h * 0.06, d * 0.94, shade_color(body, 1.1), "body")
@@ -1507,7 +1530,7 @@ def build_asset_parts(recipe: dict[str, Any], size: tuple[float, float, float]) 
         _build_creature(solid, glow, params, colors, w, h, d)
     elif archetype == "fence":
         _build_fence(solid, params, colors, w, h, d)
-    elif archetype in GAME_PIECES:
+    elif archetype in GAME_PIECES or archetype in (*RELICS, "cannonball"):
         _build_game_piece(solid, glow, archetype, colors, w, h, d)
     else:
         _box(solid, 0, 0, 0, w, h, d, colors["body"], "body")
