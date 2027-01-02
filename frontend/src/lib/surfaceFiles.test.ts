@@ -52,6 +52,10 @@ describe("the pictures of a surface on their way to another program (#450)", () 
     const stroke = (to: number) => draw(128, 128, (x, y) => (Math.abs(y - 60) < 5 && x < to ? 30 : brick(x, y)));
     expect(seams(stroke(70), fine)).toEqual({ sideways: true, upright: false });
     expect(seams(stroke(128), fine)).toEqual({ sideways: false, upright: false });
+    // Moss that somebody painted over the edge is as rough there as beside it.
+    let state = 3;
+    const moss = draw(128, 128, (x, y) => (Math.abs(y - 60) < 9 ? 60 + (state = (state * 1103515245 + 12345) % 2147483648) % 90 : brick(x, y)));
+    expect(seams(moss, wall)).toEqual({ sideways: false, upright: false });
   });
 
   it("have their bumps turned when a program saved them the other way", () => {

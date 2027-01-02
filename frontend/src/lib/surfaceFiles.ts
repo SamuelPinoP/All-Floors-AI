@@ -97,11 +97,9 @@ export function seams(picture: Pixels, first?: Pixels | null): { sideways: boole
     const rows = Array.from({ length: Math.min(256, lanes) }, (_, i, all = Math.min(256, lanes)) => (i + 0.5) / all);
     const step = (from: Pixels, k: number, row: number) => apart(at(from, (k + 0.5) / long, row), at(from, ((k + 1) % long + 0.5) / long, row));
     if (over) {
-      const worse = rows.filter((row) => apart(at(picture, 0, row), at(picture, 1, row)) > STEP + Math.max(...[-1, 0, 1].map((k) => {
-        const beside = Math.min(1, Math.max(0, row + k / lanes));
-        return apart(at(over, 0, beside), at(over, 1, beside));
-      })));
-      return worse.length > rows.length * 0.02;
+      // How many rows have a step that the first picture hadn't there. Rough paint has as many beside the edge.
+      const added = (k: number) => rows.filter((row) => step(picture, k, row) > STEP + Math.max(...[-1, 0, 1].map((by) => step(over, k, Math.min(1, Math.max(0, row + by / lanes)))))).length / rows.length;
+      return added(long - 1) > 0.02 + 1.25 * Math.max(...[0, 1, 2, long - 4, long - 3, long - 2].filter((k) => k >= 0).map(added));
     }
     const share = (k: number) => rows.filter((row) => step(picture, k, row) > STEP).length / rows.length, edge = share(long - 1);
     if (edge < 0.05) return false;

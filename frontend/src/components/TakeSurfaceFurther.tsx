@@ -116,11 +116,11 @@ export function TakeSurfaceFurther({ settings, drawn, further: { projectId, part
   }
 
   const collect = useEffectEvent(async (): Promise<Ready> => {
-    const maps = { ...settings.maps }, warnings: string[] = [];
+    const maps = { ...settings.maps }, warnings: string[] = [], { pictures: went } = await goingOut(settings, drawn);
     let turned = false;
     for (const [channel, name] of Object.entries(back) as Array<[MaterialChannel, string]>) {
       let file = new Blob([await api.fetchFurther(out!.id, name)]);
-      const canvas = await pixelsOf(file), pixels = readOf(canvas), went = settings.maps[channel], first = went ? readOf(await pixelsOf(went)) : null, { sideways, upright } = seams(pixels, first);
+      const canvas = await pixelsOf(file), pixels = readOf(canvas), sent = went[channel], first = sent ? readOf(sent) : null, { sideways, upright } = seams(pixels, first);
       if (sideways || upright) warnings.push(`${PICTURE_NAMES[channel]} has a seam ${sideways && upright ? "on all sides" : sideways ? "from left to right" : "from top to bottom"}.`);
       if (channel === "normal" && greenPointsDown(name, pixels, first)) {
         turnGreen(pixels);
