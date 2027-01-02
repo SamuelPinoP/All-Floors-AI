@@ -4,6 +4,7 @@ import type { Preview } from "../types";
 import { shapeOf } from "./ground/shape";
 import { CLOVER, clover, CRUMB, crumbs, FERN, fern, leafyFern, FLOWER, flower, GRASS, MUSHROOM, mushroom, PLANT, REED, SHELL, shell, STALK, stalk, STONE, THATCH, tuft } from "./meadow/plants";
 import { Field, type Lands, type Spread } from "./meadow/field";
+import { blossoms, type Blossom } from "./meadow/blossoms";
 import { BLOOM, BLOOM_COLOUR, BLOOMS } from "./meadow/flowers";
 import { Places, type Plant } from "./meadow/places";
 import type { Quality } from "./quality";
@@ -70,6 +71,8 @@ export class GroundCover {
   private mown = { value: 0 };
   /** How tall the tallest grass is that the land has by itself. */
   private usual = 0;
+  /** The flowers around the camera, as far as the graphics card has told. */
+  blossoms: readonly Blossom[] = [];
   /** Whether flowers grow here, or could where somebody wants them. */
   readonly flowering: boolean;
 
@@ -153,7 +156,8 @@ export class GroundCover {
     if (plants.flowers.length) {
       // Modelled flowers around your feet, and simpler ones at the very same places further away.
       const spread = { gap: 0.46, amount: 0.85, salt: 505.3 }, near = 9;
-      add("flower", "flowers", { ...spread, reach: 46, from: fine ? near * 0.8 : 0 }, [flower()], FLOWER, { coverPetals: { value: petals } });
+      const told = (roots: Float32Array, kinds: Float32Array) => { this.blossoms = blossoms(roots, kinds, this.eye.value.x, this.eye.value.z, 36); };
+      add("flower", "flowers", { ...spread, reach: 46, from: fine ? near * 0.8 : 0, told }, [flower()], FLOWER, { coverPetals: { value: petals } });
       if (fine) for (const kind of ["daisy", "dandelion", "poppy", "bellflower", "lavender"] as const) {
         add(kind, "flowers", { ...spread, reach: near }, [BLOOMS[kind]()], BLOOM, { coverPetal: { value: petals[BLOOM_COLOUR[kind]] } });
       }

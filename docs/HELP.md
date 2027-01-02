@@ -217,6 +217,7 @@ Say what a spell should do, and several designs of it come up side by side, each
 - `A lightning spell on F that strikes the enemy three times`
 - `Create a stone spell that throws 6 rocks with T`, then `Make the rocks black` or `Make it one huge boulder`
 - `A field of dark glass on C that covers 200 meters in a straight line, enemies inside can't see but allies can`
+- `A ring of fire around the enemy on R, 20 meters across`, `Create a spell with a wall of ice in front of me`, `A dome of mist that hides us`, `Create a spell that breathes fire`, `Create a spell that leaves a path of fire where I walk`, then `Make it a dome`, `Make it of ice` or `Make it twice as high`
 - `A spell on G that sends a ghost ship 20 feet tall at the enemy`, then `Make the ghost ship 40 feet tall`, `Make the ghost ship red` or `Make the ship faster`
 - `Make the ice spell stronger`, `Put the ice spell on F`, `Make it 30 shards`, `Copy the ice spell`, `Remove the ice spell`
 - `Create an ice and fire spell with Q`, `An ice spell on Q, then 5 fireballs fall from the sky`, `Make the ice spell also raise a field of dark glass`, `Take the fire out of the ice spell`
@@ -241,7 +242,7 @@ What a spell can't do yet is named in the answer, with the nearest thing that wo
 
 One press can send out up to four things, at once or one after the other: ice shards, and a field of dark glass two seconds later. Each of them can take health, burn, slow, freeze, stop, blind, push, pull, put to sleep, heal, shield, call a helper or take you there, and you say whom: enemies, you or everyone. Each can be seen on whoever it touches: health winds up around them as light, a shield stands around them as a shell and flashes when it holds a blow back, a push is a gust, and a pull is threads of light. An enemy that sleeps hangs its head under slow lights until a blow wakes it. A field does it to whoever stands inside, again every second. A shield holds back the next harm for some seconds, and shows as a bright line over your health.
 
-**Spells**, the wand on the left, lists what the player can cast. Pick one to change its key, kind, name, number, strength, reach and wait by hand, or add another. **Comes** and **Moves** say where its shards, balls, bolts or rocks come from and how they get there, and **Glass** how a field of dark glass stands: one straight wall, single shards, higher towards the end, or a hall with a high middle. For a spell that sends a model, **Choose another model** shows pictures of all of them, and **Longest side**, **Comes**, **Made of** and **Color** change it; an animal or a monster has all its looks there as well. Keys that already do something are struck through. **What it sends out** adds a second, third and fourth thing to the same press, and everything under it changes the one you chose there. **What it does, and to whom** takes the effects over from its kind, one by one. **Calls a helper** opens who comes: how many, how large, how they fight, and every part of their looks, as for a creature in the world.
+**Spells**, the wand on the left, lists what the player can cast. Pick one to change its key, kind, name, number, strength, reach and wait by hand, or add another. **Comes** and **Moves** say where its shards, balls, bolts or rocks come from and how they get there, and **Glass** how a line or a wall of dark glass stands: one straight wall, single shards, higher towards the end, or a hall with a high middle. **Comes: Fills a space** turns ice, fire and lightning into a field. For a spell that sends a model, **Choose another model** shows pictures of all of them, and **Longest side**, **Comes**, **Made of** and **Color** change it; an animal or a monster has all its looks there as well. Keys that already do something are struck through. **What it sends out** adds a second, third and fourth thing to the same press, and everything under it changes the one you chose there. **What it does, and to whom** takes the effects over from its kind, one by one. **Calls a helper** opens who comes: how many, how large, how they fight, and every part of their looks, as for a creature in the world.
 
 **Look and sound** in the same panel holds what a spell looks and sounds like: its color, how bright and large it is, how fast it flies, its trail, the light it throws on what is around it, how loud it is and how high it sounds. 100% is how it comes, and none of it changes how hard it hits. Its ice on the ground, the frost and embers on an enemy and its smallest sparks take the color too. Light can't be black, and a spell shines in one color at a time. Rocks don't shine: they are painted in their color, which can be black. **Back to how it comes** undoes all of it.
 
@@ -249,7 +250,15 @@ While a spell is chosen, a small practice ground at the top of the panel casts i
 
 **Copy** makes the same spell once more on a free key. **Keep for other worlds** puts it under **Your spells**, at the end of the panel in every world. The spells there are on this PC only.
 
-A field of dark glass throws nothing. It rises ahead of you and stays for a while. Less light gets in, an enemy inside can't see you until it leaves or bumps into you, and you and the people of the world see well. While it's chosen in Spells, the glass stands in the world, so you can judge its size, and two pictures show what an enemy and what an ally sees inside. Pull the knob at its far end to make it longer or shorter. **Darkness intensity** changes all of it while you move it. Darkness can't be thrown at anybody yet, and a field is always a straight line.
+A field throws nothing. It fills a space for a while: a line ahead of you, a wall across, a ring, a dome, a cone, or a path that grows wherever you walk. A wall, a ring and a dome stand around you or where you aim. It can be of five things:
+
+- **Dark glass:** less light gets in, and an enemy inside can't see you until it leaves or bumps into you. You and the people of the world see well.
+- **Mist:** hides you in the same way, in white or in a color you choose.
+- **Ice:** crystals take health every second and slow whoever stands between them until they freeze. Enemies that walk don't get through a wall, a ring or a dome of it, and rocks that are thrown break on it.
+- **Fire:** burns whoever is in it, and for a while after they get out.
+- **Lightning:** bolts strike the enemies in it, one after the other.
+
+While it's chosen in Spells, it stands in the world, so you can judge its size. Pull its three golden knobs to make it longer, wider and higher, or smaller. **Shape** makes it another one, and **Stands** says where. For dark glass and mist, two pictures show what an enemy and what an ally sees inside, and **Darkness intensity** or **How thick it is** changes them while you move it. No field is of stone yet, and darkness can't be thrown at anybody.
 
 People can fight at your side. Say `Make Mara my ally`, `Let Mara guard the gate` or `Stop Mara from fighting`, or choose a person and open **Life**: **At your side** lets them follow you or guard their place, with their own health and strength. They go for enemies near you or near their place, and an enemy goes for whoever is nearest. Your spells never hurt them, and `heals my allies 30` or `shields my allies` helps them. Somebody whose health is gone sits down, and gets up again after a while. They have no weapons yet: they strike with a bare hand.
 
@@ -292,6 +301,8 @@ Rules are choices, not program code, so a world from somebody else can't do anyt
 ## Hear a world
 
 Ask the chat for "an office building", "a skyscraper with 30 floors" or "an apartment building with a lift", and it shows four designs to pick from, as it does for houses.
+
+The air has small life in it: on a dry day leaves come loose in a gust, butterflies go from flower to flower, birds cross the sky and rest in the trees, and seeds and dust float in the light of a low sun. Come close and they fly up. Rain, snow and the night send them home.
 
 Buildings have doors that open. Walk into one, or press **E** in front of it, and it opens into a furnished room: a home, a shop, a lobby or a workshop. It closes when you are gone. Glass doors slide open by themselves. No door goes through anybody: it opens to the side where nobody stands, and waits to close until its way is free. In a house or villa with more than one floor, stairs go up to a landing with bedrooms, a bath and more. Just walk up: you don't need to jump. A villa with a lower roof has a door upstairs onto it, as a terrace.
 

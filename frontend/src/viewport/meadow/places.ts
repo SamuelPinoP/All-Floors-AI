@@ -145,6 +145,9 @@ const FRAGMENT = /* glsl */ `
 // Each kind has its own parts of a meadow, with some of the others in between.
       float whose = groundNoise(at * 0.075 + 40.0) * 0.72 + groundNoise(at * 0.33 + 9.0) * 0.28 + (roll.w - 0.5) * 0.16;
       kind.x = clamp(floor((whose - 0.24) / 0.52 * 5.0), 0.0, 4.0);
+      // Which way it turns, in 64ths, and after the point its size, as plants.ts and flowers.ts have them: for who visits it (blossoms.ts).
+      vec2 build = coverRandom(id * 2.3 + coverSalt * 1.9).xy;
+      kind.z = floor(build.x * 64.0) + build.y * 0.999;
       if (placePlant >= ${PLANTS.daisy}) share *= step(abs(kind.x - float(placePlant - ${PLANTS.daisy})), 0.5);
     } else if (placePlant >= ${PLANTS.leaf} && placePlant <= ${PLANTS.cone}) {
       // Under trees, thicker in some places than in others, and a few that the wind took further.
