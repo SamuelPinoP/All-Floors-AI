@@ -25,10 +25,21 @@ _READY: dict[str, tuple[str, str, tuple[float, float, float], str, str, str, str
     "ball": ("ball", "Ball", (0.7, 0.7, 0.7), "#d8492f", "#f3ead8", "loose", None),
     "stone_golem": ("golem", "Stone golem", (3.42, 3.6, 1.59), "#8d9196", "#ff8a3c", "enemy", None),
     "wraith": ("wraith", "Wraith", (1.5, 2.75, 1.4), "#3b4048", "#8fe6ff", "enemy", None),
+    # Made of iron, for a world and for spells that throw them (#434): `viewport/relics` has their shapes.
+    "anvil": ("anvil", "Anvil", (1.02, 0.56, 0.36), "#4a4c50", "#6a4630", "loose", None),
+    "hammer": ("hammer", "War hammer", (0.52, 1.3, 0.26), "#54575c", "#6a4630", "none", None),
+    "axe": ("axe", "Battle axe", (0.78, 1.3, 0.12), "#62666c", "#6a4630", "none", None),
+    "sword": ("sword", "Sword", (0.3, 1.3, 0.09), "#8d939b", "#4a2f22", "none", None),
+    "spear": ("spear", "Spear", (0.16, 2.3, 0.09), "#7d838b", "#6a4630", "none", None),
+    "anchor": ("anchor", "Anchor", (1.3, 1.75, 0.5), "#3d4247", "#54402f", "none", None),
+    "bell": ("bell", "Bell", (1.0, 1.12, 1.0), "#8a6a34", "#54402f", "none", None),
+    "cannonball": ("cannonball", "Cannonball", (0.5, 0.5, 0.5), "#3a3c40", "#54402f", "loose", None),
 }
+IRON = "Made of iron"
 # How each kind behaves when nobody says otherwise.
 USUAL = {"door": "door", "coin": "pick_up", "button": "button", "flag": "finish", "signpost": "speaks",
-         "ball": "loose", "barrel": "loose", "golem": "enemy", "wraith": "enemy", "creature": "enemy"}
+         "ball": "loose", "barrel": "loose", "anvil": "loose", "cannonball": "loose", "golem": "enemy",
+         "wraith": "enemy", "creature": "enemy"}
 SIZES = {kind: size for kind, _, size, *_ in _READY.values()}
 
 
@@ -45,7 +56,8 @@ def _entry(name: str) -> dict[str, Any]:
     parts = behaviour(does, list(size), text=text, kind=kind)
     return {
         "id": f"piece_{name}", "label": label, "source": "Built into the studio", "license": "Project generated",
-        "kind": "streetlight" if kind == "streetlight" else "prop", "prop_kind": kind, "category": "For games",
+        "kind": "streetlight" if kind == "streetlight" else "prop", "prop_kind": kind,
+        "category": category if category == IRON else "For games",
         "size": list(size), "recipe": recipe, "parts": parts.saved() if parts else None,
     }
 

@@ -2447,6 +2447,55 @@ def call_a_helper(studio: Studio) -> str:
     return f"a wolf got curved horns by hand, grew to {helper()['size'][1]:g} m by a sentence, and came at the press of F"
 
 
+def send_a_model(studio: Studio) -> str:
+    """Name a model in a spell, change which one it is and what it's made of by hand, then cast it in Play."""
+    page = studio.page
+    project = studio.open_world("A flat 200 m meadow with no people")
+
+    def sent() -> dict:
+        now = httpx.get(f"{studio.base}/api/projects/{project['id']}", timeout=10).json()["preview"]
+        [spell] = now["spells"]
+        return spell["thing"]
+
+    prompt = page.get_by_label("Change this world")
+    prompt.fill("Create a spell on F that drops a giant piano on the enemy")
+    prompt.press("Enter")
+    # There is no piano. The answer says so, and names what there is.
+    expect(page.locator(".prompt__answer").last).to_contain_text("I have no model of a piano", timeout=60_000)
+    expect(prompt).to_be_enabled(timeout=WAIT_MS)
+    prompt.fill("Create a spell on F that drops a giant anvil on the enemy")
+    prompt.press("Enter")
+    designs = page.get_by_role("dialog", name="Pick a design")
+    expect(designs.locator("canvas[data-ready]")).to_have_count(4, timeout=180_000)
+    page.wait_for_timeout(1500)
+    studio.shot("thing-designs")
+    designs.get_by_role("button", name=re.compile("^Pick ")).first.click()
+    expect(designs).to_have_count(0, timeout=60_000)
+    thing = sent()
+    assert (thing["label"], thing["goes"]) == ("Anvil", "fall"), thing
+
+    # Another model, by hand: it comes the way the anvil did.
+    page.get_by_role("button", name="Choose another model").click()
+    page.get_by_role("searchbox", name="Search a model for this spell").fill("bell")
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as saved:
+        page.get_by_role("button", name="Send Bell", exact=True).click(timeout=60_000)
+    assert Studio.command(saved.value, "The model of a spell")["spell"]["thing"]["label"] == "Bell"
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as saved:
+        page.get_by_role("combobox", name="Made of").select_option("ice")
+    thing = Studio.command(saved.value, "What it's made of")["spell"]["thing"]
+    assert (thing["goes"], thing["shown"]) == ("fall", "ice"), thing
+    studio.shot("thing-panel")
+
+    page.get_by_role("button", name="Play world").click(timeout=GENERATION_TIMEOUT_MS)
+    page.wait_for_function("document.querySelector('[data-enemy]')?.style.opacity === '1'", timeout=120_000)
+    page.keyboard.press("f")
+    health = "Number(document.querySelector('[data-health]').style.transform.match(/scaleX\\((.*)\\)/)?.[1] ?? 1)"
+    page.wait_for_function(f"{health} < 0.9", timeout=120_000)
+    left = page.evaluate(health)
+    studio.shot("thing-play")
+    return f"a missing piano was said, an anvil became a bell of ice by hand, and it left the enemy {left:.0%} of its health"
+
+
 WINDOWS_APP = """(() => {
     // Plays packaging/windows/installer/StudioWindow.cs: what the page says is kept, and answered as the window would.
     const listeners = new Set(), news = { kind: 'update', state: 'looking', version: '', installed: '0.5.9', share: 0, why: '', automatic: true };
@@ -2539,6 +2588,7 @@ TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "spell": ("A spell from a sentence", cast_a_spell),
     "creature": ("Animals and monsters from a sentence", describe_an_enemy),
     "helper": ("Somebody called by a spell", call_a_helper),
+    "thing": ("A model sent by a spell", send_a_model),
     "keyboard": ("Without a mouse", without_a_mouse),
     "accessibility": ("Screen reader and large text", accessibility),
     "chat": ("Chat edit, undo and redo", chat_and_undo),
@@ -2611,7 +2661,7 @@ def run_test(browser: Browser, base: str, out: Path, name: str) -> tuple[str | N
 
 
 # About how long each test takes on GitHub's machines, in seconds. One that isn't here counts as an average one.
-SECONDS = {"scene": 180, "further": 95, "home": 85, "picture": 5, "handles": 320, "play": 95, "talk": 90, "spell": 190, "creature": 190, "helper": 170, "keyboard": 65,
+SECONDS = {"scene": 180, "further": 95, "home": 85, "picture": 5, "handles": 320, "play": 95, "talk": 90, "spell": 190, "creature": 190, "helper": 170, "thing": 190, "keyboard": 65,
            "accessibility": 40, "chat": 175, "waits": 45, "houses": 120, "walls": 110, "created": 110, "parts": 100, "materials": 125, "plants": 60, "water": 85, "atmosphere": 115,
            "floors": 110, "first-steps": 115, "objects": 145, "exports": 115, "game": 125, "falling": 55, "local-ai": 120,
            "own-models": 160, "model-editor": 70,

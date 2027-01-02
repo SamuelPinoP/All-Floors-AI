@@ -1,3 +1,4 @@
+import { actsAs } from "../engine/things";
 import { BURN, BURNS, FROZEN, KNOCK, SLEEPS, STUNNED } from "../engine/fight";
 import type { Effect, Spell, SpellPart } from "../engine/spells";
 import { PLAIN_LOOK } from "../engine/spells";
@@ -35,7 +36,8 @@ export const canDo = (what: What, { field }: Pick<SpellPart, "field">) => !(fiel
 export const doing = (old: Effect, what: What): Effect => ({ ...EFFECTS[what].starts, whom: whomFor(what).includes(old.whom) ? old.whom : EFFECTS[what].starts.whom });
 
 /** What a kind does by itself, as effects that can be changed one by one. `usual_effects` in `backend/app/services/spells.py` does the same. */
-export function usualEffects({ element, damage, field }: Pick<SpellPart, "element" | "damage" | "field">): Effect[] {
+export function usualEffects({ element: kind, damage, field, thing }: Pick<SpellPart, "element" | "damage" | "field" | "thing">): Effect[] {
+  const element = kind === "thing" && thing ? actsAs(thing) : kind;
   if (element === "dark") return field?.blinds === false ? [] : [{ ...EFFECTS.blind.starts, lasts: 0 }];
   const hits: Effect = { ...EFFECTS.damage.starts, much: damage };
   if (element === "ice") return [hits, { ...EFFECTS.slow.starts }];

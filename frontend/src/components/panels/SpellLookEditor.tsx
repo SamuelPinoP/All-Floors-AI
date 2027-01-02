@@ -12,6 +12,7 @@ const HAS: Record<Element, readonly Share[]> = {
   stone: ["size", "speed", "trail", "loud", "pitch"],
   ghost: ["bright", "light", "loud", "pitch"],
   dark: ["loud", "pitch"],
+  thing: ["speed", "loud", "pitch"],
 };
 /** `SpellLook` in `backend/app/services/spells.py` has the same limits. */
 const SHARES: Record<Share, [label: string, least: number, most: number]> = {
@@ -26,8 +27,8 @@ export function SpellLookEditor({ spell, busy, onChange, onCommit, onChoose }: {
 }) {
   const look = { ...PLAIN_LOOK, ...spell.look }, ship = spell.element === "ghost", own = ship ? !spell.color || spell.color === SHIP_COLOR : !look.color;
   const set = (part: Partial<SpellLook>) => onChange({ look: { ...look, ...part } });
-  return <FieldGroup title={spell.element === "dark" ? "Sound" : "Look and sound"} hint={spell.element === "dark" ? undefined : "100% is how it comes. None of this changes how hard it hits."}>
-    {spell.element !== "dark" && <ColorField label="Color" value={ship ? spell.color ?? SHIP_COLOR : look.color ?? ownColour(spell.element)} onChange={(color) => (ship ? onChange({ color }) : set({ color }))} onCommit={onCommit} />}
+  return <FieldGroup title={spell.element === "dark" ? "Sound" : spell.element === "thing" ? "Speed and sound" : "Look and sound"} hint={spell.element === "dark" ? undefined : "100% is how it comes. None of this changes how hard it hits."}>
+    {spell.element !== "dark" && spell.element !== "thing" && <ColorField label="Color" value={ship ? spell.color ?? SHIP_COLOR : look.color ?? ownColour(spell.element)} onChange={(color) => (ship ? onChange({ color }) : set({ color }))} onCommit={onCommit} />}
     {HAS[spell.element].map((part) => {
       const [label, least, most] = SHARES[part];
       return <Slider key={part} label={label} unit="%" min={least * 100} max={most * 100} step={5} value={Math.round(look[part] * 100)} onChange={(value) => set({ [part]: value / 100 })} onCommit={onCommit} />;

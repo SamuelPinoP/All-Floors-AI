@@ -11,6 +11,8 @@ import { skyColour, skyState } from "../skyModel";
 import { bring, Doll, letGo, type Brought } from "./doll";
 import type { Thud } from "./earth";
 import { Magic } from "./magic";
+import { Models } from "./models";
+import { reachOf } from "../../engine/things";
 
 /** Seconds of rest between two casts, and until the next one when something was changed meanwhile. */
 const RESTS = 1.5, SOON = 0.2;
@@ -30,7 +32,7 @@ const golem = (far: number): SceneObject => ({
 });
 
 /** How far away the golem stands: a ship needs room to come up in, and dark glass goes on behind whoever it is for. */
-export const farFor = ({ element, tall = 6, field }: Pick<Spell, "element" | "tall" | "field">) => (element === "ghost" ? 8 + tall * 1.5 : field ? 1.2 + field.long * 0.55 : 9);
+export const farFor = ({ element, tall = 6, field, thing }: Pick<Spell, "element" | "tall" | "field" | "thing">) => (element === "ghost" ? 8 + tall * 1.5 : field ? 1.2 + field.long * 0.55 : thing ? 8 + reachOf(thing) * (thing.goes === "drive" ? 1.6 : 1) + thing.size[1] * 0.25 : 9);
 
 /** What of a spell plays here: all but dark glass, which is longer than the ground and stands in the world while it's changed. */
 export function shownHere(spell: Spell): Spell {
@@ -48,7 +50,7 @@ export function allHere(spell: Spell): Spell {
 const hops = (spell: Spell) => partsOf(spell).some(({ does }) => does?.some(({ what }) => what === "jump"));
 /** The room that its largest part needs. */
 const room = (spell: Spell) => Math.max(...partsOf(spell).map(farFor));
-const kinds = (spell: Spell) => partsOf(spell).map(({ element }) => element).join() + hops(spell);
+const kinds = (spell: Spell) => partsOf(spell).map(({ element, thing }) => element + (thing ? JSON.stringify([thing.body, thing.shown]) : "")).join() + hops(spell);
 
 /** Casts one spell again and again, without drawing anything. A change shows at once, also in what flies already. */
 export class Round {
@@ -78,7 +80,7 @@ export class Round {
     return { ...mine(this.spell), more: this.spell.more?.map(mine), id: "practice", key: "q", reach: 150, cooldown: 0 };
   };
 
-  /** Whether a changed spell can go on here. Another kind, or a much larger ship, needs a new place. */
+  /** Whether a changed spell can go on here. Another kind, another model, or a much larger one needs a new place. */
   fits(spell: Spell) { return kinds(spell) === kinds(this.spell) && Math.abs(room(spell) - this.far) < 3; }
 
   show(spell: Spell) {
@@ -224,8 +226,12 @@ class Booth {
   readonly aims = new THREE.Vector3();
   /** The body of an enemy that has none for fighting. */
   doll: Doll | null = null;
+  /** Nothing is cast before its model is here. */
+  waits = false;
+  /** Settles once everything that is shown here came, or couldn't. */
+  readonly ready: Promise<void>;
 
-  constructor(what: Spell | SceneObject, quality: Quality, camera: THREE.PerspectiveCamera, trouble: (text: string) => void) {
+  constructor(what: Spell | SceneObject, quality: Quality, camera: THREE.PerspectiveCamera, models: Models | null, trouble: (text: string) => void) {
     const ground = () => 0;
     if ("position" in what) {
       const { wide, tall, high, fight } = this.round = new Duel(what), away = Math.max((tall + high) * 0.78, (wide + tall * 0.3) / 1.3) / Math.tan(THREE.MathUtils.degToRad(21));
@@ -233,11 +239,14 @@ class Booth {
       this.magic = new Magic(quality, camera, this.foes, ground);
       this.stands.set(away * 0.24, 0.5 + tall * 0.62, away);
       this.aims.set(0, (tall + high) * 0.5, 0);
+      this.ready = this.foes.ready;
       return;
     }
-    const spell = what, round = this.round = new Round(spell), { far } = round, parts = partsOf(spell), high = Math.max(TALL, ...parts.map(({ element, tall = 6, field }) => (element === "ghost" ? tall : field?.high ?? 0)));
+    const spell = what, round = this.round = new Round(spell), { far } = round, parts = partsOf(spell), high = Math.max(TALL, ...parts.map(({ element, tall = 6, field, thing }) => (element === "ghost" ? tall : thing ? thing.size[1] + (thing.goes === "fall" ? 3 : 0) : field?.high ?? 0)));
     this.foes = new Foes(round.fight, quality.level === "low", ground, trouble);
-    this.magic = new Magic(quality, camera, this.foes, ground);
+    this.magic = new Magic(quality, camera, this.foes, ground, models);
+    this.waits = parts.some(({ thing }) => thing);
+    this.ready = Promise.all([this.foes.ready, this.magic.expect([spell]).then(() => { this.waits = false; })]).then(() => undefined);
     // From behind the one who casts, a little to the right, so that a trail is seen from its side. All of a field is seen from further up.
     if (parts.some(({ field }) => field)) {
       this.stands.set(far * 0.95 + 3, 2.6 + high * 0.9, far * 0.5);
@@ -290,9 +299,11 @@ export class Practice {
   private seen = true;
   private sizes: ResizeObserver | null = null;
   private views: IntersectionObserver | null = null;
+  private models: Models | null;
 
-  /** Without `runs`, somebody else says when to draw. */
-  constructor(private quality: Quality, private trouble: (text: string) => void, runs = true) {
+  /** `file` gives the model of something that a spell sends. Without `runs`, somebody else says when to draw. */
+  constructor(private quality: Quality, private trouble: (text: string) => void, file: ((thing: SceneObject) => Promise<Blob>) | null = null, runs = true) {
+    this.models = file && new Models(file);
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: quality.antialias && !quality.contactSamples });
     const { renderer, scene, sun, camera } = this;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -354,7 +365,7 @@ export class Practice {
   again() { if (this.booth?.round instanceof Round) this.booth.round.again(); }
 
   /** A place for one more spell, or for an enemy. Whoever opens it closes it. */
-  open(what: Spell | SceneObject): Booth { return new Booth(what, this.quality, this.camera, this.trouble); }
+  open(what: Spell | SceneObject): Booth { return new Booth(what, this.quality, this.camera, this.models, this.trouble); }
 
   close(booth: Booth) {
     if (this.on === booth) this.put(null);
@@ -401,7 +412,7 @@ export class Practice {
     if (!booth) return;
     this.put(booth);
     const { round, foes, magic } = booth;
-    if (delta > 0) round.step(delta);
+    if (delta > 0 && !booth.waits) round.step(delta);
     camera.position.copy(booth.stands).add(LEFT_BACK.copy(magic.jolt));
     camera.lookAt(booth.aims);
     camera.updateMatrixWorld();
@@ -412,8 +423,8 @@ export class Practice {
     if (this.finish) this.finish.render(EVENING.night); else this.renderer.render(scene, camera);
   }
 
-  /** The golem is here, or couldn't come. */
-  get ready() { return this.booth?.foes.ready ?? Promise.resolve(); }
+  /** The golem and what is sent at it are here, or couldn't come. */
+  get ready() { return this.booth?.ready ?? Promise.resolve(); }
 
   dispose() {
     cancelAnimationFrame(this.frame);
@@ -422,6 +433,7 @@ export class Practice {
     if (this.booth) this.close(this.booth);
     this.booth = null;
     this.drop();
+    this.models?.dispose();
     this.finish?.dispose();
     this.scene.environment?.dispose();
     this.scene.traverse((part) => { if (part instanceof THREE.Mesh) { part.geometry.dispose(); (part.material as THREE.Material).dispose(); } });

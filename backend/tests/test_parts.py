@@ -194,7 +194,7 @@ def test_a_button_works_the_nearest_thing_that_can_do_something(world):
 def test_every_piece_can_be_seen_and_placed(world):
     client, project = world
     pieces = [item for item in client.get("/api/starters").json()["starters"]
-              if item["group"] in ("For games", "Creatures")]
+              if item["group"] in ("For games", "Creatures", "Made of iron")]
     assert {item["id"] for item in pieces} == set(PIECES)
     # One message takes 50 commands.
     for some in (pieces[:40], pieces[40:]):

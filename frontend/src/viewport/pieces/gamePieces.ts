@@ -3,6 +3,7 @@ import { LETTERS, wordWidth } from "../buildings/lettering";
 import { DARK } from "../buildings/parts";
 import { paint, sidesOf, type Paint, type Point, type Shape, type Side } from "../buildings/shape";
 import type { Piece } from "../streets/furniture";
+import { RELICS, relicShapes, type Relic } from "../relics/shapes";
 import { wraith } from "./wraith";
 
 const IRON = paint("enamel", "#2b2e33"), mixed = (colour: THREE.Color, other: string, share: number) => colour.clone().lerp(new THREE.Color(other), share);
@@ -213,5 +214,16 @@ function golem(shape: Shape, { w, h, d, body }: Piece) {
   block(0, 0.72, 0.3, 0.2, 0.16, 0.4, 0.85);
 }
 
+/** Something made of iron, for somebody who wrapped it in a surface of their own. Otherwise its finished model draws it (`relics/`). */
+const relic = (kind: Relic) => (shape: Shape, { w, h, d, body, trim, modelled }: Piece) => {
+  if (modelled) return;
+  for (const [stuff, made] of Object.entries(relicShapes(kind, 0.5))) {
+    const at = made.getAttribute("position"), ways = made.getAttribute("normal"), index = made.index!, look = stuff === "iron" ? tinted("enamel", body) : tinted("wood", trim), size = [w, h, d];
+    const spot = (i: number): Point => [at.getX(i) * w, at.getY(i) * h, at.getZ(i) * d], way = (i: number): Point => { const all = [ways.getX(i), ways.getY(i), ways.getZ(i)].map((each, k) => each / size[k]), long = Math.hypot(...all) || 1; return [all[0] / long, all[1] / long, all[2] / long]; };
+    for (let i = 0; i < index.count; i += 3) { const [a, b, c] = [index.getX(i), index.getX(i + 1), index.getX(i + 2)], flat = way(a); shape.face([spot(a), spot(b), spot(c), spot(c)], look, undefined, flat, [way(a), way(b), way(c), way(c)]); }
+    made.dispose();
+  }
+};
+
 /** What games are made of, by the recipe's name. */
-export const GAME_PIECES: Record<string, (shape: Shape, piece: Piece) => void> = { door, platform, coin, button, flag, signpost, block, ball, barrel, golem, wraith };
+export const GAME_PIECES: Record<string, (shape: Shape, piece: Piece) => void> = { door, platform, coin, button, flag, signpost, block, ball, barrel, golem, wraith, ...Object.fromEntries(RELICS.map((kind) => [kind, relic(kind)])) };
