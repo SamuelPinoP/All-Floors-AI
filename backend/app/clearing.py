@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.engines.blockout import build_preview
+from app.engines.blockout import build_preview, relit
 from app.orchestrator.planner import build_plan, execute_plan
 from app.orchestrator.validation import validate_blueprint
 from app.schemas import EngineInfo, EnvironmentBlueprint
@@ -102,6 +102,18 @@ def _views(terrain: dict[str, Any]) -> list[dict[str, Any]]:
         return [x, round(_ground(terrain, x, z) + high, 2), z]
 
     return [{"name": name, "position": over(*eye), "target": over(*aim)} for name, (eye, aim) in VIEWS.items()]
+
+
+def is_clearing(project: dict[str, Any]) -> bool:
+    """Whether a world began as the clearing. Its plan knows nothing of what stands there, so it isn't made from it."""
+    return ((project.get("engine") or {}).get("provider") == "bundled"
+            and (project.get("blueprint") or {}).get("district_focus") == BLUEPRINT["district_focus"])
+
+
+def clearing_as_it_began(base: dict[str, Any] | None, blueprint: EnvironmentBlueprint) -> dict[str, Any]:
+    """The clearing before anyone changed it, in the light its plan asks for now. Copies that older
+    versions opened didn't keep their beginning."""
+    return relit(base or build_clearing()["preview"], EnvironmentBlueprint.model_validate(BLUEPRINT), blueprint)
 
 
 def build_clearing() -> dict[str, Any]:
