@@ -453,7 +453,8 @@ def nobody_like(name: str, near: tuple[str, ...]) -> str:
         label = label if label.startswith("King ") else label[0].lower() + label[1:]
         return f"{'an' if label[0] in 'aeiou' else 'a'} {label}"
 
-    one = f"{'an' if name[0] in 'aeiou' else 'a'} {name}"
+    # A unicorn and a UFO begin with a "you".
+    one = f"{'an' if name[0] in 'aeiou' and not name.startswith(('uni', 'ufo')) else 'a'} {name}"
     return (
         f"I have no body for {one} yet, so I didn't add one. The closest that I can model are {called(near[0])} and "
         f"{called(near[1])}: ask for one of them, with the colors and parts you want. You can also bring a model of {one} "

@@ -166,6 +166,7 @@ def test_what_has_no_body_is_said_with_ways_to_get_one(world) -> None:
         assert read(message) is None and missing(message)
         reply = say(message)["reply"]
         assert "I have no body for" in reply and "under Add" in reply
+    assert "no body for a unicorn yet" in say("make a unicorn")["reply"]
     assert not beasts()
     assert without_body("a fish pond") and missing("add a fish pond") is None
 
