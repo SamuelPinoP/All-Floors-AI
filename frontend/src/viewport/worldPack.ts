@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { trunkOf } from "../lib/trees";
 import type { SceneObject } from "../types";
 import type { Buildings, Own } from "./buildings/buildings";
 import { insideOf } from "./buildings/rooms";
@@ -11,6 +12,7 @@ import { packScene, packZip, PackNames, placementOf, sameModel, trianglesOf, typ
 import catalog from "./models/catalog.json";
 import { dressed } from "./models/dress";
 import { readModel } from "./models/files";
+import type { TreeKind } from "./treeShapes";
 import type { WildModel } from "./wild/wildModels";
 import { ObjectModels, toGlb } from "./worldExport";
 
@@ -31,6 +33,8 @@ export interface PackSource {
   rocks: THREE.Mesh[];
   /** Cacti, bushes and other wild things. */
   wild: WildModel[];
+  /** Grass and flowers to scatter. They grow in the millions, so no list says where each stands. */
+  meadow: { name: string; levels: THREE.Mesh[][] }[];
   /** The road under a spot, or null beside the roads. */
   height: (x: number, z: number) => number | null;
   /** A small PNG of a model, to find it by. */
@@ -45,8 +49,18 @@ function treeParts(object: SceneObject, looks: TreeLooks, detail: 0 | 1 | 2): TH
   return (tree.children as THREE.Mesh[]).map((part) => { part.scale.copy(tree.scale); return part; });
 }
 
-/** The walls, floors and furniture of a building that can be walked into, as boxes. */
+/** A tree from the finest level to two cards with pictures of it. */
+function treeLevels(object: SceneObject, kind: TreeKind, looks: TreeLooks): THREE.Mesh[][] {
+  const levels = ([0, 1, 2] as const).map((detail) => treeParts(object, looks, detail)), far = looks.far(treeModel(object, kind), levels[1]);
+  return far ? [...levels, [far]] : levels;
+}
+
+/** The walls, floors and furniture of a building that can be walked into, as boxes, and of a tree its trunk, so people can walk under its crown. */
 export function solidsOf(object: SceneObject): THREE.BufferGeometry[] | undefined {
+  if (treeKind(object)) {
+    const thick = trunkOf(object), tall = Math.min(object.size[1], Math.max(1, object.size[1] * 0.4));
+    return [new THREE.CylinderGeometry(thick * 0.8, thick, tall, 8).translate(0, tall / 2, 0)];
+  }
   const inside = insideOf(object);
   return inside ? [...inside.blocks, ...inside.floors].map(({ x0, y0, z0, x1, y1, z1 }) =>
     new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)) : undefined;
@@ -66,13 +80,14 @@ export class PackMaker {
 
   levels(object: SceneObject, own?: Own): THREE.Mesh[][] {
     const alone = { ...object, position: [0, 0, 0] as SceneObject["position"], rotation_y: 0 };
-    if (treeKind(object)) return ([0, 1, 2] as const).map((detail) => treeParts(alone, this.bark, detail));
+    const kind = treeKind(object);
+    if (kind) return treeLevels(alone, kind, this.bark);
     return (this.buildings.draws(object) ? this.makers : this.makers.slice(0, 1)).map((maker) => maker.parts(alone, own, true));
   }
 }
 
 /** Every model that a world uses, once, as a file for game engines, and a list of where each copy stands. */
-export async function worldPack(world: string, { objects, creature, buildings, side, bark, surfaces, small, rocks, wild, height, picture }: PackSource): Promise<Blob> {
+export async function worldPack(world: string, { objects, creature, buildings, side, bark, surfaces, small, rocks, wild, meadow, height, picture }: PackSource): Promise<Blob> {
   const { props, old } = buildings, maker = new PackMaker(buildings, side, bark), names = new PackNames();
   const known = new Map<string, { name: string; size: [number, number, number] }>(), files: PackFile[] = [], lines: string[] = [], placements: Placement[] = [];
   const add = async (key: string, label: string, size: SceneObject["size"], levels: THREE.Mesh[][], solids?: THREE.BufferGeometry[]) => {
@@ -143,6 +158,7 @@ export async function worldPack(world: string, { objects, creature, buildings, s
     const model = known.get(key) ?? await add(key, name, scale.toArray(), ([0, 1, 2] as const).map((detail) => parts(detail).map(sized)), solid ? undefined : []);
     placements.push(placementOf(model.name, `${name} ${i + 1}`, new THREE.Matrix4().compose(at, turn, scale.clone().divide(new THREE.Vector3(...model.size)))));
   }
+  if (files.length) for (const { name, levels } of meadow) await add(name, name, [1, 1, 1], levels, []);
   if (!files.length) throw new Error("This world has no models to save. Add a building or a tree first.");
   return packZip(world, files, lines, placements);
 }

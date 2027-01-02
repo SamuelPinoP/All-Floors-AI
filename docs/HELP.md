@@ -152,6 +152,8 @@ The first time a world opens, a small card shows how to get around. **Settings >
 
 The ball at the top right turns with the view. Drag it to turn the view, or click an axis to look along it: at what is selected, or at the whole world. The first button under it frames the world. The last one draws the world as clay, as colors without light, or as a wireframe while you build; Play and exports always use the finished look.
 
+**Views**, the eye under the ball, keeps places to look from: type a name, press **Keep this view**, and click the name later to fly back. A name that is taken already gets the view you see now. Views are saved with the world, and Ctrl+K finds them too. The clearing comes with six.
+
 ## Build a big world from floors
 
 A **master** is a world with other worlds under it. Each of those is a **floor**: a map with a place of its own on the master's land. You work on one floor at a time, as on any world, and bring it into the master when you like it.
@@ -282,6 +284,8 @@ There are fifty bodies: wolves, big cats, bears, dragons, griffins, spiders, sco
 Change one the same way, whenever you like: `Give the wolves curved horns`, `Make the ogre's axe bigger`, `Turn the wolf into a bear`, `Make them twice as big and faster`. Or choose it and use the lists and sliders under **Creature** and **Look**; each change shows at once.
 
 Ask for something that has no body yet, such as a kraken, and the answer says so, names the two closest, and says how to bring a model of your own instead. They don't look as good as the ones in a large studio's game yet.
+
+**Trees, grass and flowers** go into **Game-ready models** too. Each tree has three levels of detail, a picture of itself for far away and a trunk to bump into. Grass comes in three sorts and flowers in their colours, as bunches to scatter with your program's foliage tools. The `Wind` folder in the ZIP says how to make them move in Unreal, Unity and Godot, with the weights that the models carry.
 
 An animal or a monster leaves the studio ready for a game: a GLB with its skeleton, its skin as pictures and a clip for every movement, which are Stand, Walk, Run, Wait, Roar, each of its attacks, Hit, Sleep and Fall, and Hover, Fly and the attacks in the air for one with wings. Its hair goes along as eight layers around the body, which every program can show. Right-click one, choose **Look at the model** and pick a **Movement** to see it as the file has it. It faces the same way in every clip and stays in its place, so your game moves it; the file says how fast each walk goes. Take it with **Save for a game**, with the world as GLB or a Godot project, or with **Game-ready models**. In a world with more than six creatures the world's own file gives each one only Stand and Walk and smaller pictures, so that it stays small enough to open.
 

@@ -3,7 +3,7 @@ import type { Workbench } from "../viewport/editor/workbench";
 import type { Turntable } from "../viewport/turntable";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { FieldPulled, FieldShown } from "../engine/fields";
-import type { Preview, Project, SceneObject } from "../types";
+import type { Preview, Project, SavedView, SceneObject } from "../types";
 import { SceneView, type Loading, type Look, type MenuSpot, type Side, type ViewportStats } from "../viewport/SceneView";
 import { Pace, type QualityChoice, type QualityLevel } from "../viewport/quality";
 import type { Costs } from "../viewport/costs";
@@ -24,6 +24,7 @@ import { TransformBar } from "./TransformBar";
 import { IconButton } from "../ui/Button";
 import { KEYS } from "../lib/shortcuts";
 import { MapIcon, Orbit, Reset, Wireframe } from "./Icons";
+import { Views } from "./Views";
 import { WholeWorld } from "./WholeWorld";
 import type { Facing } from "../lib/axisBall";
 import { AxisBall } from "./AxisBall";
@@ -64,6 +65,8 @@ export interface ViewportHandle {
   look: (side: Side | "first" | "world") => void;
   /** Goes over to a spot on the ground. */
   goTo: (spot: [number, number, number], far?: number) => void;
+  /** Goes over to a view that the world keeps. */
+  showView: (view: SavedView) => void;
   /** How high the ground is at a place. */
   groundAt: (x: number, z: number) => number;
   /** The ground under the pointer, or in the middle of the view when it is elsewhere. */
@@ -370,6 +373,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
       if (side === "first") viewRef.current?.frameWorld(); else viewRef.current?.viewFrom(side);
     },
     goTo: (spot, far) => viewRef.current?.goTo(spot, far),
+    showView: (view) => { lookOutside(false); viewRef.current?.showView(view); },
     groundAt: (x, z) => (preview ? groundHeight(preview.terrain, x, z) : 0),
     pointedAt: () => {
       const spot = pointer.current && viewRef.current?.groundAt(...pointer.current, false);
@@ -436,6 +440,8 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
             <IconButton label="Back to the first view" tip="left" onClick={() => { lookOutside(false); viewRef.current?.frameWorld(); }}><Reset size={16} /></IconButton>
             <IconButton label="Turn slowly" tip="left" aria-pressed={orbiting}
               onClick={() => setOrbiting(viewRef.current?.toggleAutoRotate() ?? false)}><Orbit size={16} /></IconButton>
+            <Views views={preview.views ?? []} busy={busy} here={() => viewRef.current?.hereNow() ?? null}
+              onGo={(view) => { lookOutside(false); viewRef.current?.showView(view); }} onChange={async (views) => Boolean(await edit({ type: "set_views", views }))} />
             <Menu label="How the world is drawn" icon items={LOOKS.map(({ look: one, ...item }) => ({ ...item, checked: look === one, onSelect: () => setLook(one) }))}><Wireframe size={16} /></Menu>
           </div>
         </div>

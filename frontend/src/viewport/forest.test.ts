@@ -4,6 +4,7 @@ import type { Preview, SceneObject } from "../types";
 import { exportTrees, Forest, treeKind, treeModel } from "./forest";
 import { quality } from "./quality";
 import { ageOf, AGES, EACH, HABITS, NAMED_TREES, type NamedTree } from "./treeHabits";
+import { WildBlocks } from "./wild/places";
 import { treeShape, type TreeDetail, type TreeKind } from "./treeShapes";
 
 const KINDS: TreeKind[] = ["pine", "broadleaf", "palm", "dead"];
@@ -43,7 +44,8 @@ describe("tree shapes", () => {
         return faces(shape.wood) + faces(shape.leaves);
       });
       expect(middle).toBeLessThan(near * 0.65);
-      expect(far).toBeLessThan(190);
+      // The studio shows pictures of trees this far away. What leaves for a game engine keeps to the most in docs/QUALITY.md.
+      expect(far).toBeLessThan(Math.min(1_000, middle));
     }
   });
 });
@@ -109,6 +111,22 @@ describe("forest", () => {
     expect(pick(20, 8)).toBeNull();
     forest.plant([tree("behind", 0, -30)], preview, null);
     expect(pick(0, 8)).toBe("behind");
+    forest.dispose();
+  });
+
+  it("stops whoever walks into a trunk in the woods around the land, as far out as somebody can walk (#519)", () => {
+    const forest = new Forest(quality("low"), wind, 4), own = Array.from({ length: 20 }, (_, i) => tree(`t${i}`, (i % 5) * 30 - 60, Math.floor(i / 5) * 30 - 60, "broadleaf_tree"));
+    forest.plant(own, preview, () => 3);
+    const posts = forest.posts(299), blocks = new WildBlocks([], posts);
+    expect(posts.length).toBeGreaterThan(40);
+    for (const { x, z, reach } of posts) {
+      expect(Math.max(Math.abs(x), Math.abs(z))).toBeGreaterThan(100);
+      expect(Math.max(Math.abs(x), Math.abs(z))).toBeLessThan(302);
+      expect(blocks.at({ x, z }, undefined, 50)).toBe(true);
+      expect(reach).toBeLessThan(1.2);
+    }
+    // The land's own trees are objects, which stop people already.
+    expect(blocks.at({ x: -60, z: -60 })).toBe(false);
     forest.dispose();
   });
 

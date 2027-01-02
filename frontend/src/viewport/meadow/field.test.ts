@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { sortSlots } from "./field";
+import { LandAhead } from "./landAhead";
 import { Places } from "./places";
 
 /** A square of 2 by 2 tiles with 3 by 3 slots each; every slot needs what `need` says. */
@@ -34,7 +35,7 @@ describe("sortSlots", () => {
 
 describe("Places", () => {
   it("are drawn again when the ground under a building was levelled", () => {
-    const heights = new THREE.DataTexture(new Float32Array(4), 2, 2, THREE.RedFormat, THREE.FloatType), places = new Places({ paint: { value: null } }, { value: [] }, { value: heights }, { value: new THREE.Vector3() }), before = places.stamp();
+    const heights = new THREE.DataTexture(new Float32Array(4), 2, 2, THREE.RedFormat, THREE.FloatType), places = new Places({ paint: { value: null } }, { value: [] }, { value: heights }, { value: new THREE.Vector3() }, new LandAhead(() => 0, 100)), before = places.stamp();
     expect(places.stamp()).toBe(before);
     heights.needsUpdate = true;
     expect(places.stamp()).not.toBe(before);
