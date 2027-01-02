@@ -3,7 +3,7 @@
 The backend lays the roads and Play's own movement code is in the studio, so the test needs worlds that were saved.
 backend/tests/test_walkable_roads.py fails when they are no longer what the backend makes.
 
-Usage: python scripts/walk_worlds.py   (writes them again)
+Usage: python scripts/walk_worlds.py   (writes them again; do it on Linux, where the test compares every place)
 """
 
 from __future__ import annotations

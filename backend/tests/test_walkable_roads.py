@@ -118,9 +118,14 @@ def test_the_worlds_that_the_studio_walks_are_what_the_backend_makes() -> None:
     assert set(saved) == set(walk_worlds.WORLDS)
     for name, world in walk_worlds.WORLDS.items():
         now = walk_worlds.packed(walk_worlds.build(*world))
-        fix = "run scripts/walk_worlds.py"
+        fix = "run scripts/walk_worlds.py on Linux"
         assert [road["label"] for road in now["roads"]] == [road["label"] for road in saved[name]["roads"]], fix
+        ours, theirs = (array("h", base64.b64decode(each["heights_cm"])) for each in (now, saved[name]))
+        assert len(ours) == len(theirs), fix
+        # Windows rounds the last digit of a sine differently, and rain that washes the land away turns that into
+        # decimetres. So places can only be compared on the system they were saved on.
+        if sys.platform != "linux":
+            continue
         for one, other in zip(now["roads"], saved[name]["roads"], strict=True):
             assert one["points"] == [pytest.approx(point, abs=0.1) for point in other["points"]], fix
-        ours, theirs = (array("h", base64.b64decode(each["heights_cm"])) for each in (now, saved[name]))
         assert max(abs(a - b) for a, b in zip(ours, theirs, strict=True)) <= 10, fix
