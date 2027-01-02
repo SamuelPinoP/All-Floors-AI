@@ -10,6 +10,7 @@ import type { Quality } from "./quality";
 import { GROUND_RULES, KINDS, type TerrainSurface } from "./terrainSurface";
 import { treeKind } from "./forest";
 import type { TreeKind } from "./treeShapes";
+import type { Trodden } from "./meadow/trodden";
 import { CONE, FLOOR, LEAF, NEEDLES, SEEDLING, TWIG } from "./meadow/forestFloor";
 import type { Wind } from "./wind";
 
@@ -73,7 +74,7 @@ export class GroundCover {
 
   constructor(
     preview: Preview, growing: Array<Planting | null>, surface: TerrainSurface,
-    outside: (x: number, z: number) => number, quality: Quality, wind: Wind, sun: THREE.IUniform<THREE.Vector3>,
+    outside: (x: number, z: number) => number, quality: Quality, wind: Wind, sun: THREE.IUniform<THREE.Vector3>, trodden: Trodden["uniforms"],
   ) {
     this.group.name = "ground-cover";
     const { resolution: n, size_m: size, heights } = preview.terrain, cell = size / (n - 1);
@@ -111,7 +112,7 @@ export class GroundCover {
     this.places.paths = preview.paths ?? [];
     this.shared = {
       coverEye: this.eye, coverFeet: this.feet, coverSun: sun, coverMown: this.mown,
-      windTime: wind.time, windStrength: wind.strength, windDirection: wind.direction,
+      windTime: wind.time, windStrength: wind.strength, windDirection: wind.direction, ...trodden,
     };
     // One set of fields for all the kinds of land here, each with its own share of every plant.
     const most = (what: Amount) => Math.max(...growing.map((plants) => plants?.[what] ?? 0));

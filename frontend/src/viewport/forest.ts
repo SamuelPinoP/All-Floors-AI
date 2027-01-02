@@ -12,6 +12,7 @@ import { pictureMaps, type SurfacePictures } from "./surfacePictures";
 import { GROUND_NOISE } from "./terrainSurface";
 import { BARK_PEAK, barkTiles, NATURAL_BARK, type BarkTiles } from "./treeBark";
 import { treeShape, type BarkKind, type LeafKind, type TreeDetail, type TreeKind, type TreeShape } from "./treeShapes";
+import { Trodden, TRODDEN_GLSL } from "./meadow/trodden";
 import { WIND_GLSL, type Wind } from "./wind";
 
 const KINDS: Record<string, TreeKind> = { pine_tree: "pine", broadleaf_tree: "broadleaf", palm_tree: "palm", dead_tree: "dead", shrub: "bush", moss_patch: "bush" };
@@ -88,6 +89,7 @@ const SWAYING = /* glsl */ `
   uniform vec2 treeWay;
   ${GROUND_NOISE}
   ${WIND_GLSL}
+  ${TRODDEN_GLSL}
   // sway: how far the whole tree carries this place, and how loosely it hangs. hinge: where its limb is joined, and its own beat.
   vec3 swayed(vec3 at, mat4 placed, vec2 sway, vec4 hinge) {
     vec2 root = placed[3].xz, here = (placed * vec4(at, 1.0)).xz;
@@ -100,6 +102,11 @@ const SWAYING = /* glsl */ `
     push += vec3(treeWay.x, 0.0, treeWay.y) * swing * (0.022 * reach + 0.030 * sin(treeTime * (1.3 + hinge.w * 0.7) + beat));
     push += vec3(-treeWay.y, 0.0, treeWay.x) * swing * 0.022 * sin(treeTime * (1.0 + hinge.w * 0.9) + beat * 1.7);
     push.y += swing * 0.045 * sin(treeTime * (1.6 + hinge.w * 0.8) + beat * 2.3) - swing * 0.010 * reach;
+    // A bush gives way to whoever brushes past, and swings back.
+    if (tall < 3.2) {
+      vec4 past = troddenAt(here);
+      push += vec3(past.x, -0.3, past.y) * past.w * past.w * (0.34 + 0.06 * sin(treeTime * 9.0 + beat)) * smoothstep(0.05, 0.6, at.y * tall);
+    }
     // Leaves tremble on their twigs, each a little later than the next.
     vec3 late = at * vec3(61.0, 83.0, 71.0);
     push += vec3(sin(treeTime * 7.3 + late.x + late.y), sin(treeTime * 6.1 + late.y + late.z), sin(treeTime * 6.7 + late.z + late.x)) * treeWind * (0.25 + gust) * sway.y * 0.040;
@@ -243,10 +250,10 @@ export class Forest extends THREE.Object3D {
   private changed = false;
 
   /** Without a renderer, leaves have no picture. */
-  constructor(private quality: Quality, wind: Wind, private anisotropy: number, private renderer: THREE.WebGLRenderer | null = null) {
+  constructor(private quality: Quality, wind: Wind, private anisotropy: number, private renderer: THREE.WebGLRenderer | null = null, trodden: Trodden["uniforms"] = new Trodden(false).uniforms) {
     super();
     this.name = "forest";
-    this.uniforms = { treeTime: wind.time, treeWind: wind.strength, treeWay: wind.direction, treeEye: { value: new THREE.Vector3(0, 1e5, 0) } };
+    this.uniforms = { treeTime: wind.time, treeWind: wind.strength, treeWay: wind.direction, treeEye: { value: new THREE.Vector3(0, 1e5, 0) }, ...trodden };
     const [reach, most] = quality.closeLeaves;
     if (reach) this.add(this.closeLeaves = new CloseLeaves(reach, most, `attribute vec4 hinge;\n${SWAYING}`, this.uniforms, quality.leafSize, quality.antialias));
   }

@@ -4,7 +4,7 @@ import { hitsObject } from "../playWorld";
 import { Ground, type Spot } from "./ground";
 import { dice } from "./recipe";
 import { Stroller, type Route } from "./stroll";
-import { legs } from "./trail";
+import { legs } from "../../lib/people";
 
 const house = (id: string, x: number, z: number, turn = 0): SceneObject => ({
   id, label: id, kind: "building", category: "Buildings", position: [x, 0, z], size: [9, 6, 7], rotation_y: turn, color: "#ffffff", accent: "#ffffff", emissive: 0,

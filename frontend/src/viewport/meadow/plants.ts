@@ -3,6 +3,7 @@ import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { GROUND_MEADOW, GROUND_NOISE, GROUND_VARIES } from "../terrainSurface";
 import { WIND_GLSL } from "../wind";
 import { BLADE, DICE_GLSL } from "./places";
+import { TRODDEN_GLSL } from "./trodden";
 
 /** What every plant's vertex program starts with: its place from the pictures of places.ts, and what bends it. */
 export const PLANT = /* glsl */ `
@@ -26,6 +27,7 @@ export const PLANT = /* glsl */ `
   ${GROUND_MEADOW}
   ${DICE_GLSL}
   ${WIND_GLSL}
+  ${TRODDEN_GLSL}
 
   vec2 coverId; vec4 coverDice, coverKind; vec3 coverRoot, coverUp, coverTint;
   float coverAway, coverRoom, coverNeed, coverBroad, coverLocal, coverGreen;
@@ -84,7 +86,13 @@ export const PLANT = /* glsl */ `
     vec2 from = at - coverFeet.xz;
     float gap = length(from);
     pressed = (1.0 - smoothstep(0.12, 0.62, gap)) * step(abs(coverRoot.y - coverFeet.y), 1.0);
-    return from / max(gap, 0.01) * pressed * height * 0.8;
+    vec2 push = from / max(gap, 0.01) * pressed * height * 0.8;
+    // Where somebody went a while ago it still lies, and gets up again: each plant in its own time, first a little and then all the way.
+    vec4 trod = troddenAt(at);
+    float late = coverDice.w * 0.5, lies = smoothstep(late, late + 0.45, trod.z) * 0.92;
+    push = mix(trod.xy * lies * height * 0.85, push, pressed);
+    pressed = max(pressed, lies);
+    return push;
   }
 `;
 

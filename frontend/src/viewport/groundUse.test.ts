@@ -49,6 +49,21 @@ describe("ground use", () => {
     expect(soil(5, 4)).toBe(0);
   });
 
+  it("wears a narrow line where somebody walks every day, with thin grass on it, and none for those who stay", () => {
+    const terrain = { size_m: 100 } as Preview["terrain"];
+    const someone = (doing: "walk" | "stand") => ({ id: "ann", label: "Ann", kind: "person", category: "People", position: [-20, 0, 0], size: [0.6, 1.8, 0.4], rotation_y: 0, color: "#ffffff", accent: "#ffffff", emissive: 0, person: { doing, route: [[20, 0], [20, 30]] } }) as unknown as SceneObject;
+    const worn = groundUse({ objects: [someone("walk")], roads: [], terrain }, 512), at = (data: Uint8Array, x: number, z: number) => data.slice((Math.round((z / 100 + 0.5) * 511) * 512 + Math.round((x / 100 + 0.5) * 511)) * 4, (Math.round((z / 100 + 0.5) * 511) * 512 + Math.round((x / 100 + 0.5) * 511)) * 4 + 3);
+    for (const [x, z] of [[-10, 0], [12, 0], [20, 15]]) {
+      const [, soil, taken] = at(worn, x, z);
+      expect(soil).toBeGreaterThan(120);
+      // Grass gets thinner there, and doesn't go.
+      expect(taken).toBeGreaterThan(50);
+      expect(taken).toBeLessThan(100);
+    }
+    expect([...at(worn, 0, 3)]).toEqual([0, 0, 0]);
+    expect([...at(groundUse({ objects: [someone("stand")], roads: [], terrain }, 512), -10, 0)]).toEqual([0, 0, 0]);
+  });
+
   it("follows a road along its whole length", () => {
     const at = use([], [{ id: "r", width_m: 6, points: [[-30, 0, 0], [30, 0, 0]] } as Preview["roads"][number]]);
     for (const x of [-30, -7, 0, 16, 30]) expect(at(x, 0)[2]).toBe(255);

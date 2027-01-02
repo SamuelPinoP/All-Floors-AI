@@ -2,18 +2,11 @@ import * as THREE from "three";
 import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
+import { legs } from "../../lib/people";
 import type { SceneObject } from "../../types";
 import type { Ground, Spot } from "./ground";
 
 const COLOR = 0xe9b76b;
-
-/** Everywhere somebody goes on their walk, starting at home. */
-export function legs({ position, person }: SceneObject): [Spot, Spot][] {
-  const home: Spot = [position[0], position[2]], stops = [home, ...(person?.route ?? [])];
-  const found = stops.slice(1).map((stop, i): [Spot, Spot] => [stops[i], stop]);
-  if (person?.route_ends === "round" && stops.length > 2) found.push([stops[stops.length - 1], home]);
-  return found;
-}
 
 /** The walk of the person who is selected, drawn on the ground the way they will really go. */
 export class Trail {

@@ -62,3 +62,11 @@ export function surprise(person: PersonLook, random = Math.random): PersonLook {
 
 /** Whether somebody leaves the place they were put in Play. */
 export const walksAbout = ({ person }: Pick<SceneObject, "person">) => person?.doing === "stroll" || (person?.doing === "walk" && Boolean(person.route?.length));
+
+/** Everywhere somebody goes on their walk, starting at home. */
+export function legs({ position, person }: SceneObject): [[number, number], [number, number]][] {
+  const home: [number, number] = [position[0], position[2]], stops = [home, ...(person?.route ?? [])];
+  const found = stops.slice(1).map((stop, i): [[number, number], [number, number]] => [stops[i], stop]);
+  if (person?.route_ends === "round" && stops.length > 2) found.push([stops[stops.length - 1], home]);
+  return found;
+}
