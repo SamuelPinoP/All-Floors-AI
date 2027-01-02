@@ -13,16 +13,18 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from app.services.creature_edits import creature_changes
 from app.services.foliage import ground
 from app.services.placing import Place, find_spot
 from app.services.pieces import PIECES
 from app.services.scene_edits import AddAssetInstance, RemoveSpell, SceneEditBatch, SetSpell
 from app.services.spell_effects import effects_told, give, hits_for, read_effects, usual_effects
+from app.services.spell_calls import change_call, nobody, read_call, same_kind
 from app.services.spell_looks import ASPECT, GLOWS, HAS, color_of, look_told, read_aspect, read_look
 from app.services.spell_moves import TOLD, read_form, read_moves, with_way
 from app.services.spells import (
-    ELEMENTS, FREE, MAX_SPELLS, MOST_AT_ONCE, MOST_PARTS, SHIP_COLOR, SHIP_SPEED, TAKEN, USUAL, Effect, FieldShape,
-    Spell, SpellPart, complete, complete_part, copied_name, usual_damage, with_spell,
+    ELEMENTS, FREE, MAX_SPELLS, MOST_AT_ONCE, MOST_PARTS, ONLY_YOU, SHIP_COLOR, SHIP_SPEED, TAKEN, USUAL, Effect,
+    FieldShape, Spell, SpellPart, complete, complete_part, copied_name, usual_damage, with_spell,
 )
 from app.services.spell_wishes import ALSO, DOES, NAMED, SETS, SETS_USUAL, TALK, WISHES
 
@@ -149,6 +151,8 @@ class Asked:
     notes: tuple[str, ...] = field(default=())
     # A spell that isn't there yet, described in the sentence. Several designs of it can be offered.
     new: bool = False
+    # Whether it calls somebody without saying who.
+    anybody: bool = False
 
     @property
     def free(self) -> bool:
@@ -738,31 +742,58 @@ def _create(text: str, spells: list[dict[str, Any]]) -> Asked | None:
 
 def _create_one(text: str, spells: list[dict[str, Any]]) -> Asked | None:
     """A new spell with the one thing it sends out, and what that does and to whom."""
-    wanted, rest = read_effects(text)
+    bare, hidden = _hide(text)
+    wanted, rest = read_effects(bare)
+    rest = _bring_back(rest, hidden)
     if not wanted:
+        if _CREATE.search(_QUOTED.sub(" ", text)) and (none := nobody(bare)):
+            return Asked(answer=none)
         return _create_plain(text, spells)
-    if not _CREATE.search(_QUOTED.sub(" ", text)) and _create_plain(text, spells) is None:
+    does_what = {effect.what for effect, *_ in wanted}
+    if not _CREATE.search(_QUOTED.sub(" ", text)) and not (
+            "summon" in does_what and _key(_QUOTED.sub(" ", text))) and _create_plain(text, spells) is None:
         return None
-    named, notes = _element(_QUOTED.sub(" ", read_look(text, "ice")[1])), ()
+    # "Two ice wolves" says what the wolves are made of, and not the spell.
+    called, apart = read_call(bare)
+    named, notes = _element(_QUOTED.sub(" ", read_look(_bring_back(apart, hidden), "ice")[1])), ()
     if named and not _element(_QUOTED.sub(" ", read_look(rest, "ice")[1])):
         # "A spell that freezes enemies" says what it's made of in those words.
         rest = f"{rest} {NAMED[named]}"
     elif not named:
         # Nothing says what it's made of. What is only for the player comes down as one bolt of light.
-        mine = all(effect.whom in ("you", "allies") for effect, _, _ in wanted)
-        kind = "lightning" if mine or any(effect.what == "stop" for effect, _, _ in wanted) else "ice"
-        rest = f"{rest} {'1 green lightning bolt from the sky where I look' if mine else kind}"
-        notes = (f"{UNSAID}, so it's one green bolt where you look.",) if mine else (f"{UNSAID}, so it's {kind}.",)
+        mine = all(effect.whom in ("you", "allies") for effect, *_ in wanted)
+        kind = "lightning" if mine or "stop" in does_what else "ice"
+        green = "" if does_what & set(ONLY_YOU) else "green "
+        rest = f"{rest} {f'1 {green}lightning bolt from the sky where I look' if mine else kind}"
+        notes = (f"{UNSAID}, so it's one {green}bolt where you look.",) if mine else (f"{UNSAID}, so it's {kind}.",)
     asked = _create_plain(rest if re.search(rf"\b{_SPELL}\b", rest, re.I) else f"Create a spell: {rest}", spells)
     if asked is None or asked.spell is None:
         return asked
     made = complete(asked.spell, [])
     if named is None and notes and "bolt" in notes[0]:
-        made["does"] = [effect.model_dump() for effect, _, _ in wanted]
+        made["does"] = [effect.complete() for effect, *_ in wanted]
     else:
-        made["does"] = give(made, wanted)
+        # Nobody can come or go in dark glass.
+        can = [said for said in wanted if made["element"] != "dark" or said.effect.what not in ONLY_YOU]
+        made["does"] = give(made, can) if can else []
     does = [Effect.model_validate(effect) for effect in made["does"]]
-    return Asked(spell=asked.spell.model_copy(update={"does": does or None}), notes=(*notes, *asked.notes))
+    spell = asked.spell.model_copy(update={"does": does or None})
+    if does_what & set(ONLY_YOU):
+        if spell.element == "dark":
+            notes = (*notes, "Dark glass can't call anybody or take you anywhere, so I left that out.")
+        # Somebody comes, and you go, where you look, unless the sentence sends them to an enemy.
+        elif not _ENEMY.search(rest):
+            spell = spell.model_copy(update={"aim": "look"})
+        elif "jump" in does_what and re.search(r"\bbehind\b", bare, re.I):
+            notes = (*notes, "You come out in front of an enemy so far, not behind it.")
+        if named is None and called and does_what <= set(ONLY_YOU):
+            # Who comes breaks out of the ground, and an ice wolf out of ice.
+            full = _element(bare.replace(apart, " "))
+            kind, count, things = {"ice": ("ice", 9, "ice breaks"), "fire": ("fire", 8, "flames burst")}.get(
+                full or "", ("stone", 6, "rocks break"))
+            spell = spell.model_copy(update={"element": kind, "way": "throw", "moves": "rise", "count": count})
+            notes = (f"{UNSAID}, so {things} out of the ground where they come up.",)
+    return Asked(spell=spell, notes=(*notes, *asked.notes), anybody=any(said.open for said in wanted))
 
 
 def _create_plain(text: str, spells: list[dict[str, Any]]) -> Asked | None:
@@ -855,6 +886,29 @@ def _does_more(text: str, spells: list[dict[str, Any]], project: dict[str, Any])
     return Asked(spell=spell.model_copy(update={"does": does}), notes=changed.notes if changed else ())
 
 
+def _helper_changed(text: str, spells: list[dict[str, Any]], project: dict[str, Any]) -> Asked | None:
+    """"Make the wolf bigger", about a wolf that a spell calls. One that stands in the world comes first, unless the
+    sentence speaks of a spell or a helper."""
+    callers = [spell for spell in spells if any(effect["what"] == "summon" for effect in spell.get("does") or [])]
+    if not callers or _CREATE.search(text):
+        return None
+    of_spell = re.search(rf"\b(?:{_SPELL}|helpers?|summoned|called)\b", text, re.I)
+    if not of_spell and creature_changes(text, (project.get("preview") or {}).get("objects") or [], None):
+        return None
+    recent = _recent(callers, project)
+    for spell in [*reversed(recent), *(spell for spell in reversed(callers) if spell not in recent)]:
+        # "It" is who comes, where the last thing that was made or changed is their spell.
+        said = text
+        if of_spell is None and spell in recent:
+            said = re.sub(r"\b(?:it|them)\b", "the helper", text, count=1, flags=re.I)
+        for about in (text, said):
+            at = next(at for at, effect in enumerate(spell["does"]) if effect["what"] == "summon")
+            if (new := change_call(about, spell["does"][at])) and new != spell["does"][at]:
+                does = [*spell["does"][:at], new, *spell["does"][at + 1:]]
+                return Asked(spell=Spell.model_validate({**spell, "does": does}))
+    return None
+
+
 def _more(text: str, spells: list[dict[str, Any]], project: dict[str, Any]) -> Asked | None:
     """Something that comes with a spell from now on, or doesn't any more."""
     found = _ADD.match(text) or _ALSO.match(text) or _OUT.match(text)
@@ -862,11 +916,17 @@ def _more(text: str, spells: list[dict[str, Any]], project: dict[str, Any]) -> A
         return None
     chosen = _meant(found["spell"], spells, project)
     element = _element(read_look(found["what"], "ice")[1])
-    if found.re is _OUT and len(chosen) == 1 and element is None and (away := read_effects(found["what"])[0]):
-        gone = {effect.what for effect, _, _ in away}
+    gone: set[str] = set()
+    if found.re is _OUT and len(chosen) == 1 and element is None:
+        gone = {effect.what for effect, *_ in read_effects(found["what"])[0]} or {
+            "summon" for effect in chosen[0].get("does") or [] if effect["what"] == "summon" and (
+                same_kind(effect, found["what"]) or re.search(r"\bhelpers?\b", found["what"], re.I))}
+    if gone:
         kept = [effect for effect in chosen[0].get("does") or [] if effect["what"] not in gone]
         if kept == (chosen[0].get("does") or []):
             return Asked(answer=f"{chosen[0]['name']} doesn't do that.")
+        if not kept:
+            return Asked(answer="That's all that this spell does. To take the spell away, say \"remove the spell\".")
         kept = [] if kept == usual_effects(chosen[0]) else kept
         return Asked(spell=Spell.model_validate({**chosen[0], "does": kept}))
     if len(chosen) != 1 or not _is_part(element, found["what"]):
@@ -904,7 +964,8 @@ def read(message: str, project: dict[str, Any]) -> Asked | None:
     if _WHICH.match(text):
         return Asked(answer=_names(spells) + "." if spells else
                      f"There are no spells in this world yet. Say one, like {TRY}.")
-    if spells and (more := _more(text, spells, project) or _does_more(text, spells, project)):
+    if spells and (more := _more(text, spells, project) or _helper_changed(text, spells, project)
+                   or _does_more(text, spells, project)):
         return more
     if found := _REMOVE.match(text):
         if not re.search(rf"\b{_SPELL}\b", found["what"], re.I) and not any(
@@ -939,7 +1000,8 @@ def read_change(message: str, spell: dict[str, Any]) -> Spell | None:
     one = {**spell, "id": "design", "key": spell.get("key") or FREE[0]}
     just = {"preview": {"spells": [one]}, "chat_messages": [{"changes": [{"spell_id": "design"}]}]}
     try:
-        asked = _more(text, [one], just) or _does_more(text, [one], just) or _change(text, [one], just)
+        asked = (_more(text, [one], just) or _helper_changed(text, [one], just) or _does_more(text, [one], just)
+                 or _change(text, [one], just))
     except ValidationError:
         return None
     return asked.spell if asked else None
@@ -1002,12 +1064,12 @@ def told(
             said.append("There was no enemy in this world, so I put a stone golem near where Play begins.")
         return " ".join([*said, *notes])
     said = [f"{'' if new else 'Changed. '}Press Play, then {spell['key'].upper()}: {_sends(spell, spell['aim'])}."]
-    if more := effects_told(spell):
-        said.append(more)
     if spell["aim"] == "enemy" and spell["element"] != "ice" and (not spell.get("does") or any(
             effect in spell["does"] for effect in usual_effects(spell)[1:])):
         said.append({"fire": "It keeps burning for a while.", "stone": "Each hit makes it stagger back."}.get(
             spell["element"], "It can't move for a moment after."))
+    if more := effects_told(spell):
+        said.append(more)
     if looks := look_told(spell.get("look")):
         said.append(looks)
     said += _with_it(spell)

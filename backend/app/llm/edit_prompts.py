@@ -72,8 +72,10 @@ Allowed command objects:
   and color as hex. look has color (hex) and shares of the usual (1) for bright, size,
   speed, trail, light, loud and pitch. More things on the same key go in more, a list of up to 3 parts with element,
   count, way, damage, field, look, and after, seconds until it begins. Only for effects its element doesn't have, does
-  is a list of what (damage, burn, slow, freeze, stop, blind, push, pull, sleep, heal, shield),
-  whom (enemies, you, everyone), much and lasts. Include the id of a spell from the scene to change that one.
+  is a list of what (damage, burn, slow, freeze, stop, blind, push, pull, sleep, heal, shield, summon to call somebody
+  to the player's side, jump to take the player where it lands, which needs aim look),
+  whom (enemies, you, everyone), much and lasts. For summon, much is their health, lasts how long they stay, and helper
+  has look with kind, as for a creature, and count. Include the id of a spell from the scene to change that one.
 - remove_spell: type and spell_id from the scene.
 - delete_objects: type and either object_ids OR a kind selector (optional area bounds).
 - add_person: type, who (man, woman, child, old man, guard, farmer...), optional name, count, wearing,
