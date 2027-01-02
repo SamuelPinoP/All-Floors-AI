@@ -35,11 +35,11 @@ export function ExportDialog({ project, model, pack, canReach, onClose }: {
   if (game) return <GameDialog project={project} canReach={canReach} onBack={() => setGame(false)} onClose={onClose} />;
 
   const formats = [
-    { title: "3D model", about: "One GLB file for Blender, Unreal, Unity and most other 3D programs. Every object has its own name and place, and people have a skeleton and clips.",
+    { title: "3D model", about: "One GLB file for Blender, Unreal, Unity and most other 3D programs. Every object has its own name and place, and people, animals and monsters have a skeleton and clips.",
       without: `${SCENERY}, and the sky`, run: () => make("3D model", ".glb", () => model(side)) },
     { title: "Game-ready models", about: "A ZIP with every model of this world for your own game, in Unreal, Unity, Godot or Blender. Each has lighter copies for further away and a simple shape to collide with, and a list says where every copy stands.",
       without: "the land, roads, water and people", run: () => make("Game-ready models", "-models.zip", () => pack(side)) },
-    { title: "Godot project", about: "A game you can open and walk around in, in Godot 4.3 or newer. It has the same world with its people moving, a sky and a player.",
+    { title: "Godot project", about: "A game you can open and walk around in, in Godot 4.3 or newer. It has the same world with its people and animals moving, a sky and a player.",
       without: SCENERY, run: () => make("Godot project", "-godot.zip", async () => api.godotProject(project.id, await model(side))) },
     { title: "Terrain", about: "The bare land as a heightmap, surface masks and a mesh, for a terrain tool.",
       without: "objects, plants, roads and water", href: `${files}/terrain/export` },
