@@ -38,7 +38,8 @@ export interface ViewportHandle {
   focus: (ids: string | string[]) => void;
   /** Stands in front of somebody: close to the face, or far enough to see all of them. */
   regard: (id: string, part: "face" | "body") => void;
-  startPlay: () => boolean;
+  /** Begins to play, in front of an enemy when its name is given. */
+  startPlay: (meet?: string) => boolean;
   stopPlay: () => void;
   /** The ground point at the middle of the view, as x and z. */
   lookedAt: () => [number, number];
@@ -343,9 +344,9 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
   useImperativeHandle(ref, () => ({
     focus: (ids: string | string[]) => viewRef.current?.focus(ids),
     regard: (id: string, part: "face" | "body") => viewRef.current?.regard(id, part),
-    startPlay: () => {
+    startPlay: (meet) => {
       if (preview && shown !== preview) viewRef.current?.load(preview);
-      const started = viewRef.current?.startPlay() ?? false;
+      const started = viewRef.current?.startPlay(meet) ?? false;
       if (!started && shown && shown !== preview) viewRef.current?.load(shown);
       if (started) hostRef.current?.focus();
       return started;

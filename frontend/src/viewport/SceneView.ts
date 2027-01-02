@@ -80,7 +80,7 @@ import { PackMaker, solidsOf, worldPack } from "./worldPack";
 import { Workbench } from "./editor/workbench";
 import { Turntable } from "./turntable";
 import { clutterOf } from "./streets/clutter";
-import { openingView } from "./playStart";
+import { meetingView, openingView } from "./playStart";
 import { FollowCamera } from "./followCamera";
 import { canReach } from "./walkable";
 import { advance, feetOf, paceOf, standing, type Walker } from "./walker";
@@ -1931,7 +1931,8 @@ export class SceneView {
     return Boolean(still && goal && spawn && canReach(still, spawn, goal, FOUND_AT, this.inTheWay));
   }
 
-  startPlay(): boolean {
+  /** Begins to play, or to play in front of an enemy that somebody wants to meet. */
+  startPlay(meet?: string): boolean {
     this.settle();
     this.test?.cancel();
     this.probe?.cancel();
@@ -1939,7 +1940,8 @@ export class SceneView {
     this.lookFromOutside(false);
     this.showField(null);
     this.steering.settle();
-    const spawn = this.opening(this.preview);
+    const enemy = meet ? this.objectsById.get(meet) : undefined;
+    const spawn = enemy && meetingView(this.preview, enemy, this.outsideHeight, this.inTheWay) || this.opening(this.preview);
     if (!spawn) return false;
     this.playTime = initialTime(this.preview.lighting.time_of_day);
     this.editorCamera = {

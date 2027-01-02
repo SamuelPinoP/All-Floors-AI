@@ -2396,7 +2396,8 @@ def describe_an_enemy(studio: Studio) -> str:
     page.wait_for_timeout(3000)
     studio.shot("creature-panel")
 
-    page.get_by_role("button", name="Play world").click(timeout=GENERATION_TIMEOUT_MS)
+    # The place where Play usually begins can be far from where somebody put an enemy, so it can begin in front of one.
+    panel.get_by_role("button", name="Meet it in Play").click(timeout=GENERATION_TIMEOUT_MS)
     page.wait_for_function("document.querySelector('[data-enemy]')?.style.opacity === '1'", timeout=120_000)
     page.wait_for_timeout(4000)
     studio.shot("creature-play")
@@ -2432,7 +2433,8 @@ def call_a_helper(studio: Studio) -> str:
     expect(prompt).to_be_enabled(timeout=WAIT_MS)
     prompt.fill("Make the wolf bigger")
     prompt.press("Enter")
-    expect(page.locator(".prompt__answer").last).to_contain_text("wolf", timeout=60_000)
+    # The answer before this one names the wolf as well.
+    expect(page.locator(".prompt__answer").last).to_contain_text("Changed.", timeout=60_000)
     assert helper()["size"][1] > 1 and helper()["look"]["horns"] == "curved", helper()
     studio.shot("helper-panel")
 
