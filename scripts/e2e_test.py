@@ -237,6 +237,22 @@ class Studio:
         self.page.locator(".viewport[data-drawn=true]").wait_for(timeout=WAIT_MS)
         expect(self.page.get_by_role("button", name="Play world")).to_be_enabled(timeout=WAIT_MS)
 
+    def keep_captions(self) -> None:
+        """Remember every line that Play shows from now on. A line is gone after seven seconds, and a slow machine can
+        need that long for a single picture, so looking for it on the page comes too late (run 53296052533)."""
+        self.page.evaluate("""() => {
+          const kept = window.captionsSeen = [];
+          const read = () => {
+            const line = document.querySelector(".play__caption")?.textContent;
+            if (line && line !== kept.at(-1)) kept.push(line);
+          };
+          new MutationObserver(read).observe(document.body, { childList: true, subtree: true, characterData: true });
+          read();
+        }""")
+
+    def wait_for_caption(self, text: str) -> None:
+        self.page.wait_for_function("text => window.captionsSeen.includes(text)", arg=text, timeout=WAIT_MS)
+
     def tab(self, name: str):
         return self.page.get_by_role("tab", name=name, exact=True)
 
@@ -775,9 +791,10 @@ def things_that_do_something(studio: Studio) -> str:
     page.keyboard.press("Escape")
     menu = page.get_by_role("dialog", name="Paused")
     menu.get_by_role("button", name="Go to my saved place").click()
+    studio.keep_captions()
     menu.get_by_role("button", name="Keep playing").click()
     page.get_by_text("1 / 1").wait_for(timeout=WAIT_MS)
-    page.get_by_text("Lost crate: Hello!").wait_for(timeout=WAIT_MS)
+    studio.wait_for_caption("Lost crate: Hello!")
     studio.shot("picked-up")
     return "a crate was made something to pick up, with a rule that speaks, and picked up in Play"
 
