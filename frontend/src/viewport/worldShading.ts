@@ -141,7 +141,7 @@ const BOUNCE = `
           radiance *= mix( 1.0, clamp( dot( bounceLight, skyShare ) / max( dot( irradiance, skyShare ), 0.0001 ), 0.12, 1.1 ), bounced.a * 0.8 );
         #endif
         // An eye gets used to shade, and a camera doesn't: keep a share of the even light.
-        irradiance = mix( irradiance, bounceLight, bounced.a * 0.74 );
+        irradiance = mix( irradiance, bounceLight, bounced.a * 0.88 );
       }
     }
   }
