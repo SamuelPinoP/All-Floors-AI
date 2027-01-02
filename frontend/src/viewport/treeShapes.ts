@@ -249,7 +249,7 @@ const curve = (from: THREE.Vector3, to: THREE.Vector3, lift: number, steps: numb
  * A leafy card, folded along its stem so that it shows leaves from the side too: its edges stand up by `fold`, hang when that is below 0, and 0 makes a flat card of half the triangles. The
  * picture's stem starts at `base` and runs along `way`; `face` is the side the leaves turn to the light.
  */
-function frond(sheet: Sheet, base: THREE.Vector3, way: THREE.Vector3, face: THREE.Vector3, size: number, cell: number, mirrored: boolean, normalAt: (at: THREE.Vector3) => THREE.Vector3, shade: number, tone: [number, number, number], swayAt: (at: THREE.Vector3) => number, fold = 0.34) {
+function frond(sheet: Sheet, base: THREE.Vector3, way: THREE.Vector3, face: THREE.Vector3, size: number, cell: number, mirrored: boolean, normalAt: (at: THREE.Vector3) => THREE.Vector3, shade: number, tone: [number, number, number], swayAt: (at: THREE.Vector3) => number, fold = 0.34, slim = 1) {
   const across = way.clone().cross(face).normalize(), up = across.clone().cross(way).normalize(), rows: number[][] = [];
   sheet.heart = base.clone().addScaledVector(way, size / 2);
   if (cell < BOUGH) {
@@ -260,7 +260,7 @@ function frond(sheet: Sheet, base: THREE.Vector3, way: THREE.Vector3, face: THRE
     });
   }
   for (const v of [0, 1]) rows.push((fold ? [-0.5, 0, 0.5] : [-0.5, 0.5]).map((x) => {
-    const at = base.clone().addScaledVector(way, size * v).addScaledVector(across, x * size).addScaledVector(up, size * (Math.abs(x) * fold - (fold && v * 0.10)));
+    const at = base.clone().addScaledVector(way, size * v).addScaledVector(across, x * size * slim).addScaledVector(up, size * (Math.abs(x) * fold - (fold && v * 0.10)));
     at.y = Math.max(0.05, at.y);
     return sheet.point(at, normalAt(at), ...cellAt(cell, (mirrored ? -x : x) + 0.5, v), shade, swayAt(at), tone, v);
   }));
@@ -268,7 +268,7 @@ function frond(sheet: Sheet, base: THREE.Vector3, way: THREE.Vector3, face: THRE
 }
 
 /** Where a sprig of leaves grows, which way it points and which way its leaves face. */
-interface Sprig { at: THREE.Vector3; way: THREE.Vector3; face: THREE.Vector3; size: number; hinge: Hinge | null }
+interface Sprig { at: THREE.Vector3; way: THREE.Vector3; face: THREE.Vector3; size: number; hinge: Hinge | null; /** One of a row along a shoot that hangs. */ slim?: boolean }
 
 function broadleaf(random: () => number, detail: TreeDetail): TreeShape {
   const { height: H, width } = NATURAL_SIZE.broadleaf, R = width / 2, wood = new Sheet(), leaves = new Sheet();
@@ -319,6 +319,9 @@ interface Dress {
   more?: Sprig[];
 }
 
+/** At each detail, how many sprigs of a hanging shoot one card stands for, how long it is next to a bough, and how wide next to its length. */
+const SLIM = [{ bunch: 1, long: 1, wide: 1 }, { bunch: 4, long: 1.15, wide: 0.36 }, { bunch: 11, long: 1.1, wide: 0.5 }];
+
 /** Hangs a grown crown with leaves. */
 function dress({ leaves, joints, hinges, masses, crown, R, tall, swayAt, random, detail, size, open, hang, most, boughs, bough, more = [] }: Dress) {
   // Sprigs sit on the young wood, turned round it one after the other.
@@ -352,8 +355,10 @@ function dress({ leaves, joints, hinges, masses, crown, R, tall, swayAt, random,
     return at.clone().sub(near.at).normalize().multiplyScalar(0.6).add(at.clone().sub(crown).divide(new THREE.Vector3(R, tall, R)).normalize().multiplyScalar(0.6)).add(new THREE.Vector3(0, 0.25, 0)).normalize();
   };
   // Further away one bough stands for many sprigs that grow beside each other.
-  const bunch = boughs[detail];
-  for (let i = 0; i < sprigs.length; i += bunch) {
+  for (let i = 0, bunch = 0; i < sprigs.length; i += bunch) {
+    // Shoots that hang stay narrow, or the tree would stop weeping a few steps away.
+    const slim = detail > 0 && Boolean(sprigs[i].slim);
+    bunch = slim ? SLIM[detail].bunch : boughs[detail];
     const group = sprigs.slice(i, i + bunch), mean = (pick: (sprig: Sprig) => THREE.Vector3) => group.reduce((sum, sprig) => sum.add(pick(sprig)), new THREE.Vector3());
     const middle = mean(({ at, way, size }) => at.clone().addScaledVector(way, size / 2)).divideScalar(group.length), way = mean((sprig) => sprig.way), face = mean((sprig) => sprig.face);
     if (way.lengthSq() < 0.01) way.copy(group[0].way);
@@ -361,10 +366,10 @@ function dress({ leaves, joints, hinges, masses, crown, R, tall, swayAt, random,
     face.addScaledVector(way, -face.dot(way));
     if (face.lengthSq() < 0.01) face.copy(group[0].face).addScaledVector(way, -group[0].face.dot(way));
     face.normalize();
-    const long = detail ? bough[detail] * (0.85 + random() * 0.3) * (0.7 + 0.3 * group.length / bunch) : group[0].size, base = middle.clone().addScaledVector(way, -long / 2);
+    const long = (slim ? SLIM[detail].long : 1) * (detail ? bough[detail] * (0.85 + random() * 0.3) * (0.7 + 0.3 * group.length / bunch) : group[0].size), base = middle.clone().addScaledVector(way, -long / 2);
     const warm = random(), light = look(middle) * lerp(0.88, 1.08, random());
     leaves.hinge = group[0].hinge;
-    frond(leaves, base, way, face, long, (detail ? BOUGH : SPRIG) + (i / bunch) % 2, random() > 0.5, normalAt, light, [0.94 + warm * 0.14, 1, 1.02 - warm * 0.14], (at) => swayAt(at.y), detail === 2 ? 0 : 0.34);
+    frond(leaves, base, way, face, long, (detail ? BOUGH : SPRIG) + Math.floor(i / bunch) % 2, random() > 0.5, normalAt, light, [0.94 + warm * 0.14, 1, 1.02 - warm * 0.14], (at) => swayAt(at.y), detail === 2 ? 0 : 0.34, slim ? SLIM[detail].wide : 1);
   }
 }
 
@@ -435,7 +440,7 @@ function named(habit: Habit, random: () => number, detail: TreeDetail): TreeShap
       for (let k = 0; k < steps; k++) {
         const t = (k + 0.2) / steps, here = at(t), way = at(Math.min(1, t + 0.06)).sub(here).normalize(), turn = away + either() * 2.6, face = new THREE.Vector3(Math.cos(turn), 0.25, Math.sin(turn));
         face.addScaledVector(way, -face.dot(way)).normalize();
-        more.push({ at: here, way, face, size: of(sprig.size), hinge });
+        more.push({ at: here, way, face, size: of(sprig.size), hinge, slim: true });
       }
     }
     wood.hinge = null;
