@@ -2433,7 +2433,8 @@ def call_a_helper(studio: Studio) -> str:
     expect(prompt).to_be_enabled(timeout=WAIT_MS)
     prompt.fill("Make the wolf bigger")
     prompt.press("Enter")
-    expect(page.locator(".prompt__answer").last).to_contain_text("wolf", timeout=60_000)
+    # The answer before this one names the wolf as well.
+    expect(page.locator(".prompt__answer").last).to_contain_text("Changed.", timeout=60_000)
     assert helper()["size"][1] > 1 and helper()["look"]["horns"] == "curved", helper()
     studio.shot("helper-panel")
 
