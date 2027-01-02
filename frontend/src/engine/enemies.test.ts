@@ -261,6 +261,8 @@ describe("a body without joints", () => {
 
 it("leaves the golem and people to those who draw them", () => {
   const stiff = (more: Partial<SceneObject>) => begin([chest("a", 0, -9, {}, more)]).foe().stiff;
+  // A golem whose model somebody changed has no joints any more.
+  expect(stiff({ prop_kind: "golem", asset: { archetype: "own_model" } as SceneObject["asset"] })).toBe(true);
   expect([stiff({}), stiff({ prop_kind: "golem" }), stiff({ prop_kind: "wraith" }), stiff({ kind: "person" })]).toEqual([true, false, false, false]);
   expect(Object.values(ATTACKS).every(({ lands, over }) => lands < over)).toBe(true);
 });

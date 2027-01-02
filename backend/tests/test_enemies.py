@@ -136,6 +136,20 @@ def test_a_wraith_keeps_away_and_throws_cold_fire() -> None:
     assert foe_in_words(usual) == "floats, casts fire, circles you and hardly feels ice"
 
 
+@pytest.mark.parametrize(("message", "change", "glow"), [
+    ("Give the golem a deeper voice", {"pitch": 0.8}, None),
+    ("Make the golem's voice much higher", {"pitch": 1.7}, None),
+    ("Make the golem silent", {"voice": "none"}, None),
+    ("Make the golem sound like breaking glass", {"voice": "glass"}, None),
+    ("Make the golem glow blue", {}, "#5aa8ff"),
+    ("Make the golem's cracks purple", {}, "#b56bff"),
+])
+def test_an_enemy_sounds_and_glows_as_somebody_says(message, change, glow) -> None:
+    wanted = enemy_wanted(message)
+    assert wanted and (wanted.target, wanted.change, wanted.glow, wanted.left) == ("the golem", change, glow, "")
+    assert enemy_wanted("Make the radio quiet") is not None  # Whether the radio is an enemy is for whoever asks.
+
+
 def test_trees_and_houses_stay_where_they_are() -> None:
     parts = Parts.model_validate({"foe": {}})
     for kind in ("tree", "building", "wall", "bridge"):

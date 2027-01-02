@@ -13,7 +13,12 @@ const SPELLS = [{ value: "fire", label: "Fire" }, { value: "ice", label: "Ice" }
 const NAMES: Record<Element, string> = { ice: "Ice", fire: "Fire", lightning: "Lightning", dark: "Dark glass", ghost: "Ghost ship" };
 /** Dark glass takes no health, so nobody is weak to it. */
 const HURTS = ELEMENTS.filter((element) => element !== "dark");
+const VOICES = [{ value: "stone", label: "Like grinding stone" }, { value: "glass", label: "Like cold glass" }, { value: "none", label: "No sound" }] as const;
+/** How high it sounds. 1 is as it was recorded. */
+const PITCHES: ReadonlyArray<[number, string]> = [[0.6, "Very deep"], [0.8, "Deep"], [1, "As it is"], [1.3, "High"], [1.7, "Very high"]];
 type Feels = "usual" | "weak" | "tough";
+
+const nearest = (pitch: number) => PITCHES.reduce((best, [value]) => (Math.abs(value - pitch) < Math.abs(best - pitch) ? value : best), 1);
 
 /** The attacks with one more or one less. Somebody without any would only stand there, so the last one stays. */
 export function withAttack(all: readonly FoeAttack[], how: How, on: boolean): FoeAttack[] {
@@ -31,8 +36,8 @@ export function feeling(foe: FoePart, element: Element, feels: Feels): Pick<FoeP
   return { weak: weak.length ? weak : undefined, tough: tough.length ? tough : undefined };
 }
 
-/** How an enemy gets about, what it does to you, and what hurts it. Its numbers are beside this. */
-export function FoeEditor({ foe, busy, onChange }: { foe: FoePart; busy: boolean; onChange: (change: Partial<FoePart>) => void }) {
+/** How an enemy gets about, what it does to you, what hurts it and how it sounds. Its numbers are beside this. `glass` is for a body that sounds like glass by itself. */
+export function FoeEditor({ foe, glass = false, busy, onChange }: { foe: FoePart; glass?: boolean; busy: boolean; onChange: (change: Partial<FoePart>) => void }) {
   const attacks = foe.attacks?.length ? foe.attacks : [{ how: "strike" as const }], cast = attacks.find(({ how }) => how === "cast");
   return <>
     <Select label="Gets about" value={foe.moves ?? "walk"} options={MOVES} disabled={busy} onChange={(moves) => onChange({ moves })} />
@@ -46,5 +51,7 @@ export function FoeEditor({ foe, busy, onChange }: { foe: FoePart; busy: boolean
     {HURTS.map((element) => <Select key={element} label={NAMES[element]} value={foe.weak?.includes(element) ? "weak" : foe.tough?.includes(element) ? "tough" : "usual"} disabled={busy}
       options={[{ value: "usual", label: "Hurts it as usual" }, { value: "weak", label: "Hurts it twice as much" }, { value: "tough", label: "Hardly hurts it" }]}
       onChange={(feels: Feels) => onChange(feeling(foe, element, feels))} />)}
+    <Select label="Sounds" value={foe.voice ?? (glass ? "glass" : "stone")} options={VOICES} disabled={busy} onChange={(voice) => onChange({ voice })} />
+    {foe.voice !== "none" && <Select label="Its voice" value={String(nearest(foe.pitch ?? 1))} options={PITCHES.map(([value, label]) => ({ value: String(value), label }))} disabled={busy} onChange={(pitch) => onChange({ pitch: Number(pitch) })} />}
   </>;
 }

@@ -200,6 +200,19 @@ def test_his_sentence_makes_twenty_shards_on_q_and_an_enemy_to_land_them_on(worl
     assert len(again["objects"]) == count and [item["key"] for item in again["spells"]] == ["q", "r"]
 
 
+def test_what_an_enemy_glows_in_and_sounds_like_stays_with_another_size(world):
+    client, project = world
+    world_now = say(client, project, "Add two enemies")["project"]
+    first, other = [each for each in world_now["preview"]["objects"] if (each.get("parts") or {}).get("foe")]
+    edit = {"commands": [{"type": "update_object", "object_id": first["id"], "glow": "#5aa8ff"},
+                         {"type": "update_object", "object_id": first["id"], "height": 6}]}
+    answer = client.post(f"/api/projects/{project['id']}/edits", json=edit)
+    assert answer.status_code == 200, answer.text
+    now = {each["id"]: each for each in answer.json()["project"]["preview"]["objects"]}
+    assert now[first["id"]]["asset"]["materials"]["glow"] == now[first["id"]]["accent"] == "#5aa8ff"
+    assert now[first["id"]]["size"][1] == 6 and now[other["id"]]["accent"] == other["accent"]
+
+
 def test_spells_are_undone_rebuilt_and_kept_in_world_files(world):
     client, project = world
     made = choose(client, project, ASKED)["project"]

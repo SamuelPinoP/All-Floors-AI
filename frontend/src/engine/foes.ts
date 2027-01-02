@@ -28,6 +28,8 @@ const HIGH = { walk: 0, crawl: 0, float: 0.35, fly: 3.1 } as const;
 
 /** Enemies with a body of their own (`viewport/foes`). Everything else is moved as one piece, and people by their bones. */
 export const MADE = ["golem", "wraith"];
+/** Which of those bodies an enemy has. One whose model somebody changed or brought along has none, and moves as one piece. */
+export const madeOf = ({ prop_kind, asset }: Pick<SceneObject, "prop_kind" | "asset">) => (asset?.archetype === "own_model" ? undefined : MADE.find((kind) => kind === prop_kind));
 
 const STRIKE: FoeAttack = { how: "strike" };
 
@@ -93,6 +95,8 @@ export class Foe {
   attacked = 0;
   /** What it means to do next. */
   plans: FoeAttack | null = null;
+  readonly voice: NonNullable<FoePart["voice"]>;
+  readonly pitch: number;
   private weak: readonly Element[];
   private tough: readonly Element[];
 
@@ -105,6 +109,8 @@ export class Foe {
     this.hears = part.hears ?? 0;
     this.attacks = part.attacks?.length ? part.attacks : [STRIKE];
     this.keeps = part.keeps ?? 0;
+    this.voice = part.voice ?? (madeOf(home) === "wraith" ? "glass" : "stone");
+    this.pitch = part.pitch ?? 1;
     this.weak = part.weak ?? [];
     this.tough = part.tough ?? [];
     this.high = this.lift = HIGH[this.moves];
@@ -118,7 +124,7 @@ export class Foe {
   get beaten() { return this.doing === "beaten"; }
 
   /** Whether nobody made joints or a walk for its body. Then it's moved as one piece. */
-  get stiff() { return this.home.kind !== "person" && !MADE.includes(this.home.prop_kind ?? ""); }
+  get stiff() { return this.home.kind !== "person" && !madeOf(this.home); }
 
   /** How much of what a spell does gets through to it. */
   through(element: Element | undefined): number {

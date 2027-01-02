@@ -28,6 +28,14 @@ it("shows what an enemy does", () => {
   expect(own.match(/checked=""/g)).toHaveLength(2);
 });
 
+it("has a voice, which is silent when it makes no sound", () => {
+  expect(panel({})).toMatch(/<option value="stone" selected=""/);
+  expect(renderToStaticMarkup(<FoeEditor foe={{}} glass busy={false} onChange={() => {}} />)).toMatch(/<option value="glass" selected=""/);
+  // A number from the chat shows as the nearest of the steps.
+  expect(panel({ pitch: 0.75 })).toMatch(/<option value="0.8" selected=""/);
+  expect(panel({ voice: "none" })).not.toContain("Its voice");
+});
+
 it("can't take the last attack away, and only asks for a spell where one is cast", () => {
   const own = panel({});
   expect(own).not.toContain("Its spell");

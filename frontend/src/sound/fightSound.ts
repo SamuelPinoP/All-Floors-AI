@@ -52,17 +52,18 @@ export class FightSound {
         else if (element === "ice") at("ice-burst", goal[0], goal[2], much, bolts.length < 6 ? 1.25 : 1);
         else if (element === "fire" && bolts.length > 1) at("fire-hit", goal[0], goal[2], 0.9, 0.72);
       } else if ("foe" in event) {
-        const { x, z, tall } = event.foe, size = Math.min(1.5, Math.max(0.65, 3.6 / tall));
+        const { x, z, tall } = event.foe, own = event.foe.pitch ?? 1, size = Math.min(1.5, Math.max(0.65, 3.6 / tall)) * own;
         if (event.what === "freezes") at("ice-frost", x, z, 0.9);
         else if (event.what === "thaws") at("ice-break", x, z, 0.9);
         else if (event.what === "burns") at("fire-burn", x, z, 0.9);
         else if (event.what === "stuns") at("bolt-charge", x, z, 0.7, 1.15);
         else if (event.what === "blinds") at("ice-frost", x, z, 0.7, 0.5);
+        else if (event.foe.voice === "none") continue;
         else if (event.what === "sees") at("golem-roar", x, z, 0.6, size * 1.1);
-        else if (event.foe.home?.prop_kind === "wraith" && event.what !== "slams") {
+        else if (event.foe.voice === "glass" && event.what !== "slams") {
           // Nothing of a wraith is heavy. It rings like cold glass far away, and its cloak rushes.
-          at(event.what === "falls" ? "ice-burst" : "ice-form", x, z, event.what === "swings" ? 0.5 : 0.9, event.what === "falls" ? 0.55 : 0.42);
-          if (event.what !== "notices") at("golem-swing", x, z, 0.5, 0.8);
+          at(event.what === "falls" ? "ice-burst" : "ice-form", x, z, event.what === "swings" ? 0.5 : 0.9, (event.what === "falls" ? 0.55 : 0.42) * own);
+          if (event.what !== "notices") at("golem-swing", x, z, 0.5, 0.8 * own);
         } else at(({ notices: "golem-roar", swings: "golem-swing", slams: "golem-slam", falls: "golem-fall" } as const)[event.what], x, z, event.what === "swings" ? 0.8 : 1, size);
       } else if ("field" in event) {
         // Panes ring as they rise, one after the other along the line, and all break at the end.

@@ -7,7 +7,8 @@ import { ColorField, FieldGroup, FileField, NumberField, Select, Slider, Switch,
 import { Tabs } from "../../ui/Panel";
 import { Copy, Cube, Download, Focus, Trash } from "../Icons";
 import { copiesOf } from "../../lib/starters";
-import { BehaviourEditor } from "../BehaviourEditor";
+import { madeOf } from "../../engine/foes";
+import { BehaviourEditor, type Trial } from "../BehaviourEditor";
 import { ModelVersions } from "../ModelVersions";
 import { MaterialEditor } from "../MaterialEditor";
 import { ROOFS, WALLS } from "../../lib/surfaces";
@@ -34,7 +35,8 @@ function painted(object: SceneObject, color: string): SceneObject {
 }
 
 /** The selected object: where it stands, its size, colour and surface. Mount it with a key per object. */
-export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplicate, onDelete, onDownload, onTry, onRegard, onSay, terrain, onBrush, naming, onNaming, ground, onEdit, onBringBack, onFurther }: {
+export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplicate, onDelete, onDownload, onTry, onRegard, onSay, terrain, onBrush, naming, onNaming, ground, onEdit, onBringBack, onFurther, trial }: {
+  trial?: Trial;
   object: SceneObject;
   /** Everything in the world, for rules that are about something else. */
   objects: SceneObject[];
@@ -64,6 +66,8 @@ export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplica
   const { position = rounded(object.position), size = rounded(object.size), turn = String(degrees(object.rotation_y)) } = typed;
   const color = useDraft(object.color, (value) => onTry(value === null ? null : painted(object, value)),
     (value) => edit({ type: "update_object", object_id: object.id, color: value }));
+  const glow = useDraft(object.accent ?? "", (value) => onTry(value === null ? null : { ...object, accent: value, asset: object.asset && { ...object.asset, materials: { ...object.asset.materials, glow: value } } }),
+    (value) => edit({ type: "update_object", object_id: object.id, glow: value }));
   const [plant, setPlant] = useState<FoliageSettings>(object.foliage ?? { species: "broadleaf", seed: 1, detail: 12 });
   const panel = useRef<HTMLDivElement>(null);
   // Whether the world shows a number that isn't saved. Leaving gives it up.
@@ -180,9 +184,10 @@ export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplica
       {isWall(object) && <WallEditor object={object} busy={busy} edit={edit} onTry={onTry} onBrush={onBrush} ground={ground} />}
       {!object.person && <>{!brought && <FieldGroup title="Look">
         <ColorField label="Color" value={color.value} onChange={color.change} onCommit={() => void color.commit()} />
+        {madeOf(object) && <ColorField label="Glows" value={glow.value} onChange={glow.change} onCommit={() => void glow.commit()} />}
       </FieldGroup>}
       <FieldGroup folded={!object.parts} title="In Play">
-        <BehaviourEditor object={object} objects={objects} busy={busy} edit={edit} />
+        <BehaviourEditor object={object} objects={objects} busy={busy} edit={edit} trial={trial} />
       </FieldGroup>
       <FieldGroup title="Take it further" hint="Other programs can do more with a model. It comes back as a new version, and the first one stays.">
         <ModelVersions object={object} busy={busy} edit={edit} />

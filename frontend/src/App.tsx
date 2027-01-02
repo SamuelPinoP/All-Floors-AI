@@ -266,6 +266,8 @@ export default function App() {
   const lookedAt = useCallback(() => viewportRef.current?.lookedAt() ?? [0, 0] as [number, number], []);
   const drawPortrait = useCallback((thing: SceneObject) => viewportRef.current?.portrait(thing) ?? null, []);
   const viewNow = useCallback(() => viewportRef.current, []);
+  /** The model of something as a small file, for the practice ground of an enemy. */
+  const modelFile = useCallback((thing: SceneObject) => viewportRef.current?.modelFile(thing, 512) ?? Promise.reject(new Error("The world isn't here yet.")), []);
   const inspect = useCallback(async (thing: SceneObject) => (await viewportRef.current?.inspect(thing)) ?? null, []);
   const tryOut = useCallback((change: Partial<Preview> | null) => viewportRef.current?.tryOut(change), []);
   const canReach = useCallback((id: string) => viewportRef.current?.canReach(id) ?? false, []);
@@ -1250,6 +1252,7 @@ export default function App() {
               onRegard={(part) => viewportRef.current?.regard(selectedObject.id, part)} onSay={handleChat}
               onEdit={() => setEditing({ thing: selectedObject, placed: true })}
               onBringBack={(file, every) => bringBack(selectedObject.id, file, every)} onFurther={() => setSending(selectedObject)}
+              trial={{ preview, volume: settings.sound, file: modelFile }}
               onTry={(object) => viewportRef.current?.tryObject(object)} />
           </Dock>
         ))}

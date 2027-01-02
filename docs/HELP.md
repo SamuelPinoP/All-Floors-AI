@@ -258,6 +258,8 @@ A **wraith** (`Add a wraith`, or **Add > For games**) fights from afar. It float
 
 Or choose something, open **In Play** and pick **Is an enemy**. There you set how it gets about (it walks, crawls, floats or flies), what it does to you (strike, run at you, throw stones, cast fire, ice or lightning), from how far away it sees and hears you, how far away it stays, its health, speed and strength, and which spells hurt it twice as much or hardly at all. Something without legs hops. A run, a stone and a spell go to where you were, so step aside. A blind enemy only finds you by your steps: stand still and it loses you. Somebody who can only fight from afar backs away when you come close.
 
+**Try it here** in the same place lets it fight right in the panel, against somebody you don't see, without starting the world. What you change shows at once. Two buttons hold it still and turn its sound on. There too you choose what it sounds like, how deep its voice is, and, for a golem and a wraith, what it glows in under **Look** > **Glows**. The chat does it as well: `Give the golem a deeper voice`, `Make the golem glow blue`, `Make the chest silent`. **Edit** at the top changes its model. A golem or a wraith whose model you changed has no joints any more, so it moves as one piece.
+
 Enemies strike, throw and cast with the body they have. They hold no weapons, and they don't work together yet.
 
 Rules are choices, not program code, so a world from somebody else can't do anything to your PC. A rule that can't work is switched off and says why; the rest of the world goes on.

@@ -34,6 +34,8 @@ _PEACE = [re.compile(pattern, re.I) for pattern in (
 _CHANGES = [re.compile(pattern, re.I) for pattern in (
     rf"{_MAKE}{_TARGET}\s+(?P<how>(?:stronger|weaker|faster|slower|blind|deaf|weak|tough|immune|resistant|fly|float"
     r"|hover|crawl|creep|walk|throw|hurl|cast|shoot|strike|charge|run|hear|see|circle|keep|stay|also|more|able|only)\b.*)",
+    r"(?:please\s+)?(?:give|lend)\s+" + _TARGET + r"\s+(?P<how>(?:an?\s+|the\s+)?(?:\w+\s+){1,2}(?:voice|sounds?))",
+    rf"{_MAKE}{_TARGET}(?:'s)?\s+(?P<how>(?:sound|silent|quiet|mute|glow|voice|cracks|eyes)\b.*)",
     rf"{_TARGET}\s+(?P<how>(?:is|are|should|must|can|can't|cannot|flies|floats|crawls|walks|throws|casts|shoots|hears"
     r"|sees|charges)\b.+|flies|floats|crawls|walks)",
 )]
@@ -64,6 +66,16 @@ _LIMITS = {"health": (1.0, 100_000.0), "speed": (0.0, 8.0), "strength": (0.0, 10
 _COUNTS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "eight": 8, "ten": 10}
 
 
+# How it sounds, and how high that is.
+_VOICES = (("none", r"silent(?:ly)?|quiet|mute|(?:mak(?:e|es|ing)|with)\s+no\s+(?:sounds?|noise)"),
+           ("glass", r"sounds?\s+(?:more\s+)?like\s+(?:(?:cold|breaking|an?|the)\s+)*(?:glass|ice|ghosts?|wraiths?)"),
+           ("stone", r"sounds?\s+(?:more\s+)?like\s+(?:(?:grinding|falling|an?|the)\s+)*(?:stones?|rocks?|golems?)"))
+_PITCHES = ((0.6, r"(?:very|much)\s+(?:deep(?:er)?|low(?:er)?)"), (0.8, r"deep(?:er)?|low(?:er)?"),
+            (1.7, r"(?:very|much)\s+high(?:er)?|squeaky"), (1.3, r"high(?:er)?"))
+# What glows in it.
+_GLOW = re.compile(r"\b(?:glow(?:s|ing)?(?:\s+in)?|cracks|eyes)\s+(?:(?:in|glow|be)\s+)?(?P<color>[a-z]+)\b", re.I)
+
+
 class Wanted(NamedTuple):
     """Whom a sentence is about, and what changes. `becomes` when it makes an enemy of them, None ends it."""
 
@@ -74,6 +86,8 @@ class Wanted(NamedTuple):
     left: str
     # What it does now comes on top of what it did before.
     also: bool = False
+    # The color that it glows in from now on.
+    glow: str | None = None
 
 
 def _take(text: str, pattern: str) -> tuple[re.Match[str] | None, str]:
@@ -102,6 +116,18 @@ def _spell(words: str) -> dict[str, Any]:
 def _read(how: str, rest: str) -> tuple[dict[str, Any], str]:
     """Everything that some words say about an enemy, and the words that say nothing known."""
     text, change, attacks = f" {how} {rest} ", {}, []
+    for voice, pattern in _VOICES:
+        found, text = _take(text, pattern)
+        if found:
+            change["voice"] = voice
+            break
+    for pitch, pattern in _PITCHES:
+        said = r"(?:voices?|sounds?)"
+        found = re.search(rf"\b(?:{pattern})\s+{said}\b|\b{said}\s+(?:{pattern})\b", text, re.I)
+        if found:
+            change["pitch"] = pitch
+            text = f"{text[:found.start()]} {text[found.end():]}"
+            break
     # What hurts it, before fire and ice are something it casts.
     for name, said in (("weak", r"(?:very\s+)?(?:weak|vulnerable|allergic)\s+(?:to|against)|(?:hates|fears)"),
                        ("tough", r"(?:immune|resistant|tough|strong|protected)\s+(?:to|against|from)")):
@@ -199,11 +225,16 @@ def enemy_wanted(text: str) -> Wanted | None:
     for pattern in _BECOMES:
         if found := pattern.fullmatch(text):
             return Wanted(found["target"], True, *_read(found["how"], found["rest"] or ""))
+    from app.services.spell_looks import GLOWS
+
     for pattern in _CHANGES:
         if found := pattern.fullmatch(text):
-            change, left = _read(found["how"], "")
+            how, glow = found["how"], None
+            if (lit := _GLOW.search(how)) and lit["color"].casefold() in GLOWS:
+                how, glow = f"{how[:lit.start()]} {how[lit.end():]}", GLOWS[lit["color"].casefold()]
+            change, left = _read(how, "")
             also = bool(re.search(r"\b(?:also|as well|too|can)\b", found["how"], re.I))
-            return Wanted(found["target"], False, change, left, also) if change else None
+            return Wanted(found["target"], False, change, left, also, glow) if change or glow else None
     return None
 
 
@@ -274,6 +305,8 @@ def foe_in_words(foe: dict[str, Any]) -> str:
         said.append("hears you")
     if foe.get("keeps"):
         said.append("circles you")
+    if foe.get("voice") == "none":
+        said.append("makes no sound")
     if weak := foe.get("weak"):
         said.append(f"is weak to {_listed(weak)}")
     if tough := foe.get("tough"):

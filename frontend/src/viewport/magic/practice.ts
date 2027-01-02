@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { Fight, type Happening, type Look } from "../../engine/fight";
+import { madeOf } from "../../engine/foes";
 import { GameWorld, type PlayerState } from "../../engine/gameWorld";
 import { partsOf, type Spell } from "../../engine/spells";
 import type { SceneObject } from "../../types";
@@ -7,6 +8,7 @@ import { Foes } from "../foes/foes";
 import { Finish } from "../postprocess";
 import type { Quality } from "../quality";
 import { skyColour, skyState } from "../skyModel";
+import { bring, Doll, letGo, type Brought } from "./doll";
 import type { Thud } from "./earth";
 import { Magic } from "./magic";
 
@@ -213,6 +215,8 @@ class Booth {
   readonly magic: Magic;
   readonly stands = new THREE.Vector3();
   readonly aims = new THREE.Vector3();
+  /** The body of an enemy that has none for fighting. */
+  doll: Doll | null = null;
 
   constructor(what: Spell | SceneObject, quality: Quality, camera: THREE.PerspectiveCamera, trouble: (text: string) => void) {
     const ground = () => 0;
@@ -237,11 +241,24 @@ class Booth {
     }
   }
 
+  /** Gives the enemy this body. */
+  dress(model: Brought) {
+    const [{ live, foe }] = this.round.fight.foes;
+    this.doll = new Doll(model, live, foe);
+    this.doll.update(0);
+    this.foes.add(this.doll);
+  }
+
   dispose() {
+    this.doll?.dispose();
     this.magic.dispose();
     this.foes.dispose();
   }
 }
+
+/** What an enemy looks like, apart from where it stands and what it does. */
+const looksOf = ({ kind, prop_kind, size, color, accent, emissive, asset, material, roof_material, person, foliage }: SceneObject) =>
+  JSON.stringify([kind, prop_kind, size, color, accent, emissive, asset, material, roof_material, person, foliage]);
 
 /** A practice ground of its own, where a spell is cast at a golem again and again. It draws itself until it is thrown away. */
 export class Practice {
@@ -255,7 +272,10 @@ export class Practice {
   private camera = new THREE.PerspectiveCamera(42, 1.6, 0.1, 400);
   private finish: Finish | null;
   private sun = new THREE.DirectionalLight(new THREE.Color(...EVENING.light), EVENING.lightIntensity);
-  private booth: (Booth & { round: Round }) | null = null;
+  private booth: Booth | null = null;
+  /** The enemy that is shown, and the model that was brought for it. */
+  private enemy = "";
+  private model: { looks: string; brought: Promise<Brought> } | null = null;
   /** The one that stands on the ground right now. */
   private on: Booth | null = null;
   private frame = 0;
@@ -295,15 +315,36 @@ export class Practice {
 
   /** The spell as it is now, also while a slider moves. */
   show(whole: Spell) {
-    const spell = shownHere(whole);
-    if (!this.booth?.round.fits(spell)) {
-      if (this.booth) this.close(this.booth);
-      this.booth = this.open(spell) as Booth & { round: Round };
-    }
-    this.booth.round.show(spell);
+    const spell = shownHere(whole), before = this.booth?.round;
+    if (before instanceof Round && before.fits(spell)) return before.show(spell);
+    if (this.booth) this.close(this.booth);
+    this.booth = this.open(spell);
+    (this.booth.round as Round).show(spell);
   }
 
-  again() { this.booth?.round.again(); }
+  /** An enemy as it is now. `file` gives the model of one whose body isn't made for fighting. */
+  fight(thing: SceneObject, file: (thing: SceneObject) => Promise<Blob>) {
+    const now = JSON.stringify([looksOf(thing), thing.parts?.foe]);
+    if (now === this.enemy) return;
+    this.enemy = now;
+    if (this.booth) this.close(this.booth);
+    const booth = this.booth = this.open(thing);
+    if (madeOf(thing)) return;
+    const looks = looksOf(thing);
+    if (this.model?.looks !== looks) {
+      this.drop();
+      this.model = { looks, brought: file(thing).then(bring) };
+    }
+    this.model!.brought.then((brought) => { if (this.booth === booth) booth.dress(brought); })
+      .catch((reason) => { if (this.booth === booth) this.trouble(`It can't be shown here: ${reason instanceof Error ? reason.message : String(reason)} Try it in Play.`); });
+  }
+
+  private drop() {
+    void this.model?.brought.then(letGo).catch(() => {});
+    this.model = null;
+  }
+
+  again() { if (this.booth?.round instanceof Round) this.booth.round.again(); }
 
   /** A place for one more spell, or for an enemy. Whoever opens it closes it. */
   open(what: Spell | SceneObject): Booth { return new Booth(what, this.quality, this.camera, this.trouble); }
@@ -357,6 +398,7 @@ export class Practice {
     camera.lookAt(booth.aims);
     camera.updateMatrixWorld();
     const thuds = foes.update(delta, camera.position);
+    booth.doll?.update(delta);
     magic.update(delta, round.fight, thuds, camera, EVENING, scene.environment, AIR);
     if (delta > 0) this.hear?.(round.fight.happened, thuds, { x: camera.position.x, z: camera.position.z, yaw: Math.atan2(camera.position.x - booth.aims.x, camera.position.z - booth.aims.z) });
     if (this.finish) this.finish.render(EVENING.night); else this.renderer.render(scene, camera);
@@ -371,6 +413,7 @@ export class Practice {
     this.views?.disconnect();
     if (this.booth) this.close(this.booth);
     this.booth = null;
+    this.drop();
     this.finish?.dispose();
     this.scene.environment?.dispose();
     this.scene.traverse((part) => { if (part instanceof THREE.Mesh) { part.geometry.dispose(); (part.material as THREE.Material).dispose(); } });

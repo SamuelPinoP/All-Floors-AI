@@ -149,7 +149,10 @@ def _enemies(wanted: Wanted, objects: list[dict[str, Any]], selected_object_id: 
             if wanted.becomes else {name: part for name, part in now.items() if name != "foe"}
         if wanted.becomes is not None:
             rest["foe"] = changed(now.get("foe") or {}, wanted.change, also=also)
-        commands.append({"type": "set_parts", "object_ids": [each], "parts": rest or None})
+        if wanted.change or wanted.becomes is not False:
+            commands.append({"type": "set_parts", "object_ids": [each], "parts": rest or None})
+        if wanted.glow:
+            commands.append({"type": "update_object", "object_id": each, "glow": wanted.glow})
     return SceneEditBatch.model_validate({"commands": commands})
 
 

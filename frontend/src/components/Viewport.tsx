@@ -55,7 +55,7 @@ export interface ViewportHandle {
   /** The files a game engine wants of something that needn't be in the world. */
   packThing: (object: SceneObject) => Promise<Blob>;
   /** The model of something that needn't be in the world, as a GLB file with its parts and names. */
-  modelFile: (object: SceneObject) => Promise<Blob>;
+  modelFile: (object: SceneObject, side?: number) => Promise<Blob>;
   /** Draws a model that is being changed, and lets the pointer move its parts. */
   workbench: (...args: Parameters<SceneView["workbench"]>) => Workbench | null;
   /** Looks at what is selected, or at the world, from one side. */
@@ -361,7 +361,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     inspect: async (object) => (await viewRef.current?.inspect(object)) ?? null,
     meet: async (object) => (await viewRef.current?.meet(object)) ?? null,
     packThing: (object) => viewRef.current?.packThing(object) ?? Promise.reject(new Error("The 3D view isn't ready.")),
-    modelFile: (object) => viewRef.current?.modelFile(object) ?? Promise.reject(new Error("The 3D view isn't ready.")),
+    modelFile: (object, side) => viewRef.current?.modelFile(object, side) ?? Promise.reject(new Error("The 3D view isn't ready.")),
     workbench: (...args) => viewRef.current?.workbench(...args) ?? null,
     look: (side) => {
       if (side === "world") { lookOutside(!outsideRef.current); return; }
