@@ -177,6 +177,75 @@ describe("a field of dark glass", () => {
   });
 });
 
+describe("fields of ice, fire, lightning and mist", () => {
+  const field = { long: 12, wide: 2, high: 3, darkness: 0.7, stays: 8, blinds: true, outline: "ring" as const, at: "aim" as const };
+  const of = (element: Spell["element"], shape: Partial<Spell["field"] & object> = {}): Spell => ({ ...ICE, id: "s5", key: "f", element, count: 1, damage: 15, field: { ...field, ...shape } });
+  const cast = (spell: Spell, foes = [golem("a", 0, -10, { notice: 0.5, health: 1000 })]) => {
+    const all = begin(foes, [spell]);
+    all.run(0.1);
+    all.fight.cast("f", all.look);
+    return all;
+  };
+
+  it("stands around the enemy that was aimed at, who has room in the middle of a ring", () => {
+    const { fight, run } = cast(of("fire"));
+    run(3);
+    expect(fight.fields[0]).toMatchObject({ x: 0, z: -10, of: "fire" });
+    expect(fight.foes[0].foe.health).toBe(1000);
+  });
+
+  it("takes health each second from whoever stands in it, and no more when it's gone", () => {
+    for (const element of ["ice", "fire", "lightning"] as const) {
+      const { fight, run } = cast(of(element, { outline: "dome", high: 6 })), { foe } = fight.foes[0];
+      run(0.3);
+      expect(foe.health).toBe(1000);
+      run(8);
+      const taken = 1000 - foe.health;
+      // Fifteen a second for eight seconds, as far as the stone of a golem lets it through.
+      expect(taken, element).toBeGreaterThan(8 * 15 * foe.through(element) * 0.7);
+      expect(taken, element).toBeLessThan(8 * 15 * foe.through(element) * 1.6 + 30);
+      run(8);
+      const left = foe.health;
+      run(3);
+      expect(foe.health).toBe(left);
+    }
+  });
+
+  it("freezes in ice, burns in fire, and is struck by lightning again and again", () => {
+    const ice = cast(of("ice", { outline: "dome" })), fire = cast(of("fire", { outline: "dome" })), lightning = cast(of("lightning", { outline: "dome" }));
+    for (const { run } of [ice, fire, lightning]) run(6);
+    expect(ice.count("freezes")).toBeGreaterThan(0);
+    expect(fire.fight.foes[0].foe.burning).toBeGreaterThan(0);
+    expect(lightning.count("zaps")).toBeGreaterThan(4);
+  });
+
+  it("takes the sight of enemies in mist, and leaves it to them in fire", () => {
+    const mist = cast(of("mist", { outline: "dome" })), fire = cast(of("fire", { outline: "dome" }));
+    for (const { run } of [mist, fire]) run(2);
+    expect([mist.count("blinds"), fire.count("blinds")]).toEqual([1, 0]);
+    expect(mist.fight.foes[0].foe.health).toBe(1000);
+  });
+
+  it("keeps an enemy out with a wall of ice, until it falls", () => {
+    const near = (spell: Spell) => { const all = cast(spell, [golem("a", 0, -14, { notice: 40, speed: 3, health: 1e6 })]); all.run(7.5); return all.fight.foes[0].foe; };
+    const wall = { outline: "wall" as const, at: undefined, long: 60, wide: 1.5, high: 4 };
+    expect(near(of("ice", wall)).z).toBeLessThan(-5);
+    expect(near(of("mist", { ...wall, blinds: false })).z).toBeGreaterThan(-4);
+    const later = cast(of("ice", wall), [golem("a", 0, -14, { notice: 40, speed: 3, health: 1e6 })]);
+    later.run(16);
+    expect(later.fight.foes[0].foe.z).toBeGreaterThan(-4);
+  });
+
+  it("is left behind wherever the player walks, and goes again from its oldest end", () => {
+    const { fight, player, run } = cast(of("fire", { outline: "path", at: undefined, long: 6, wide: 2, stays: 20 }), [golem("a", 3, 3, { health: 1000 })]), { foe } = fight.foes[0];
+    for (let i = 0; i < 90; i++) { player.x = i * 0.1; player.z = 3 - 0.01; run(1 / 20); }
+    expect(foe.health).toBeLessThan(1000);
+    const { trail = [] } = fight.fields[0];
+    expect(trail.at(-1)!.x).toBeGreaterThan(8);
+    expect(trail[0].x).toBeGreaterThan(2);
+  });
+});
+
 describe("fire and lightning", () => {
   const FIRE: Spell = { ...ICE, id: "s2", key: "r", element: "fire", count: 5, damage: 24 }, BOLT: Spell = { ...ICE, id: "s3", key: "f", element: "lightning", way: "fall", count: 3, damage: 40 };
 

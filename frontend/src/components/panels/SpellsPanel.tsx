@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type KeptSpell } from "../../api";
 import { ELEMENTS, FALLING, movesOf, MOVES, partsOf, TIMING, type Element, type Moves, type Spell, type SpellPart } from "../../engine/spells";
-import type { FieldPulled, FieldShape } from "../../engine/fields";
+import type { FieldPulled, FieldShown } from "../../engine/fields";
 import type { EditScene } from "../../lib/edits";
 import { castsFor, copiedName, inWords, KEY_ROWS, takenBy } from "../../lib/spellKeys";
+import { A_SECOND, fills, onlyFills, usualField } from "../../lib/fieldWords";
 import { MOST_PARTS, withoutPart, withPart } from "../../lib/spellParts";
 import { useDraft } from "../../lib/useDraft";
 import { MOST_THINGS } from "../../lib/things";
@@ -21,8 +22,8 @@ import { SpellLookEditor } from "./SpellLookEditor";
 import "../Editor.css";
 import "./SpellsPanel.css";
 
-const NAMES: Record<Element, string> = { ice: "Ice", fire: "Fire", lightning: "Lightning", stone: "Stone", dark: "Dark glass", ghost: "Ghost ship", thing: "A model" };
-const WHAT: Record<Element, string> = { ice: "Slows and freezes", fire: "Burns on", lightning: "Stops for a moment", stone: "Throws an enemy back", dark: "Blinds enemies", ghost: "Runs an enemy down", thing: "Drops anything you have" };
+const NAMES: Record<Element, string> = { ice: "Ice", fire: "Fire", lightning: "Lightning", stone: "Stone", dark: "Dark glass", mist: "Mist", ghost: "Ghost ship", thing: "A model" };
+const WHAT: Record<Element, string> = { ice: "Slows and freezes", fire: "Burns on", lightning: "Stops for a moment", stone: "Throws an enemy back", dark: "Blinds enemies", mist: "Hides you from enemies", ghost: "Runs an enemy down", thing: "Drops anything you have" };
 const MOVE: Record<Moves, string> = {
   stream: "One after the other", drill: "In a spiral", lob: "In a high arc", swarm: "In wide curves", around: "From all around the enemy", rise: "Out of the ground", row: "Side by side",
 };
@@ -32,11 +33,13 @@ const waysFor = (way: SpellPart["way"]) => [
 ];
 const MOST = 10;
 /** What spells are called until somebody gives them a name. `backend/app/services/spells.py` has the same. */
-const USUAL = ["Ice shards", "Fireballs", "Lightning", "Rocks", "Dark glass", "Ghost ship"];
+const USUAL = ["Ice shards", "Fireballs", "Lightning", "Rocks", "Dark glass", "Mist", "Ghost ship"];
+/** What a spell that fills a space is called until somebody gives it a name: "Ring of fire". */
+const usualName = (name: string) => USUAL.includes(name) || /^(Line|Wall|Ring|Dome|Cone|Path) of (dark glass|ice|fire|lightning|mist)$/.test(name);
 const newId = () => `spell_${Math.random().toString(36).slice(2, 12)}`;
 
 /** What the player can cast. Every spell is a card; the chosen one opens under the list. */
-export function SpellsPanel({ first = null, preview, busy, volume, edit, onPlay, onField, drawViews, draw, file }: { /** The one that is open from the start. */ first?: string | null; preview: Preview; busy: boolean; volume: number; edit: EditScene; onPlay: () => void; onField: (shape: FieldShape | null, pulled?: FieldPulled) => void; drawViews: DrawViews; /** Draws a model the way the world would show it, and gives its file. */ draw: (thing: SceneObject) => Portrait; file: (thing: SceneObject) => Promise<Blob> }) {
+export function SpellsPanel({ first = null, preview, busy, volume, edit, onPlay, onField, drawViews, draw, file }: { /** The one that is open from the start. */ first?: string | null; preview: Preview; busy: boolean; volume: number; edit: EditScene; onPlay: () => void; onField: (shown: FieldShown | null, pulled?: FieldPulled) => void; drawViews: DrawViews; /** Draws a model the way the world would show it, and gives its file. */ draw: (thing: SceneObject) => Portrait; file: (thing: SceneObject) => Promise<Blob> }) {
   const [kept, setKept] = useState<KeptSpell[]>([]), [said, setSaid] = useState("");
   useEffect(() => {
     let here = true;
@@ -54,6 +57,8 @@ export function SpellsPanel({ first = null, preview, busy, volume, edit, onPlay,
   const parts = spell ? partsOf(spell) : [], here = Math.min(at, Math.max(0, parts.length - 1)), part = parts[here], several = parts.length > 1;
   const changePart = (values: Partial<SpellPart>) => { if (spell) draft.change(withPart(spell, here, values)); };
   const choosePart = (values: Partial<SpellPart>) => { if (spell && !busy) void draft.choose(withPart(spell, here, values)); };
+  /** One that runs ahead has no place that it goes for. */
+  const ahead = spell?.field && spell.field.at !== "aim";
   const open = (id: string | null) => { setChosen(id); setAt(0); setSaid(""); };
 
   /** Another kind keeps its key and where it goes. What made it an ice or a fire spell goes. */
@@ -61,7 +66,14 @@ export function SpellsPanel({ first = null, preview, busy, volume, edit, onPlay,
     if (!spell || busy) return;
     const { id, key, aim, reach, cooldown, name, more = [] } = spell;
     if (here > 0) void edit({ type: "set_spell", spell: { ...spell, more: more.map((each, i) => (i === here - 1 ? { element, after: each.after } : each)) } });
-    else void edit({ type: "set_spell", spell: { id, key, aim, reach, cooldown, element, ...(more.length ? { more } : {}), ...(USUAL.includes(name) ? {} : { name }) } });
+    else void edit({ type: "set_spell", spell: { id, key, aim, reach, cooldown, element, ...(more.length ? { more } : {}), ...(usualName(name) ? {} : { name }) } });
+  }
+
+  /** It's thrown, falls, or fills a space for a while. */
+  function comes(way: SpellPart["way"] | "fill") {
+    if (way === "fill") return choosePart({ field: usualField(part.element, "wall"), way: "throw", moves: undefined, count: 1, damage: A_SECOND });
+    // How many there are and how hard they hit are what its kind has by itself.
+    choosePart(part.field ? { field: undefined, way, count: undefined, damage: undefined } as Partial<SpellPart> : { way });
   }
 
   const shows = useCallback<Shows>((ground) => { if (spell) ground.show(spell); }, [spell]);
@@ -107,7 +119,7 @@ export function SpellsPanel({ first = null, preview, busy, volume, edit, onPlay,
     </ul>}
 
     {spell && <>
-      {parts.some(({ field }) => !field) && <PracticeGround key={spell.id} shows={shows} label={`${spell.name}, cast at a stone golem again and again`} preview={preview} volume={volume} file={file} />}
+      {parts.some(({ element, field }) => !field || element !== "dark") && <PracticeGround key={spell.id} shows={shows} label={`${spell.name}, cast at a stone golem again and again`} preview={preview} volume={volume} file={file} />}
       <FieldGroup title="Key">
         <div className="spells__keys" role="group" aria-label="Key">
           {KEY_ROWS.map((row) => <div key={row} className="spells__row">
@@ -121,8 +133,8 @@ export function SpellsPanel({ first = null, preview, busy, volume, edit, onPlay,
       </FieldGroup>
       <FieldGroup title="When you cast it">
         <TextField label="Name" value={spell.name} maxLength={60} onChange={(name) => change({ name })} onBlur={() => { if (spell.name.trim()) commit(); else choose({ name: saved?.name ?? NAMES[spell.element] }); }} />
-        <Select label={spell.field ? "Runs" : "Goes for"} value={spell.aim} options={spell.field ? [{ value: "look", label: "Where you look" }, { value: "enemy", label: "To the enemy you aim at" }] : [{ value: "enemy", label: "The enemy you aim at" }, { value: "look", label: "The spot you look at" }]} onChange={(aim) => choose({ aim })} />
-        {parts.some(({ field }) => !field) && <Slider label="Reach" unit="m" min={3} max={150} step={1} value={spell.reach} onChange={(reach) => change({ reach })} onCommit={commit} />}
+        <Select label={ahead ? "Runs" : "Goes for"} value={spell.aim} options={ahead ? [{ value: "look", label: "Where you look" }, { value: "enemy", label: "To the enemy you aim at" }] : [{ value: "enemy", label: "The enemy you aim at" }, { value: "look", label: "The spot you look at" }]} onChange={(aim) => choose({ aim })} />
+        {parts.some(({ field }) => !field || field.at === "aim") && <Slider label="Reach" unit="m" min={3} max={150} step={1} value={spell.reach} onChange={(reach) => change({ reach })} onCommit={commit} />}
         <Slider label="Wait between casts" unit="s" min={0} max={60} step={0.5} value={Math.min(60, spell.cooldown)} onChange={(cooldown) => change({ cooldown })} onCommit={commit} />
       </FieldGroup>
       <FieldGroup title="What it sends out" hint={several ? "Choose one to change it below." : "One press can send out up to four things."}>
@@ -140,13 +152,15 @@ export function SpellsPanel({ first = null, preview, busy, volume, edit, onPlay,
           {ELEMENTS.map((element) => <IconButton key={element} label={`Also ${NAMES[element].toLowerCase()}`} disabled={busy} onClick={() => void addPart(element)}><SpellPicture element={element} className="spells__small" /></IconButton>)}
         </div>}
         <Select label="Kind" value={part.element} options={ELEMENTS.map((value) => ({ value, label: `${NAMES[value]}: ${WHAT[value].toLowerCase()}` }))} onChange={(element) => turnInto(element)} />
-        {!part.field && !part.thing && part.element !== "ghost" && <Select label="Comes" value={part.way} options={[{ value: "throw", label: "From your hands" }, { value: "fall", label: "From the sky" }]} onChange={(way) => choosePart({ way })} />}
+        {!onlyFills(part.element) && !part.thing && part.element !== "ghost" && <Select label="Comes" value={part.field ? "fill" : part.way} options={[{ value: "throw", label: "From your hands" }, { value: "fall", label: "From the sky" }, ...(fills(part.element) ? [{ value: "fill", label: "Fills a space" }] : [])]} onChange={(way) => comes(way as SpellPart["way"] | "fill")} />}
         {!part.field && !part.thing && part.element !== "ghost" && <Select label="Moves" value={movesOf(part) ?? "fan"} options={waysFor(part.way)} onChange={(moves) => choosePart({ moves })} />}
         {several && <Slider label="Begins after" unit="s" min={0} max={10} step={0.1} value={part.after ?? 0} onChange={(after) => changePart({ after })} onCommit={commit} />}
       </FieldGroup>
       {part.thing && <ThingEditor key={`${spell.id}-${here}`} thing={part.thing} busy={busy} objects={preview.objects} draw={draw} onChange={(thing) => changePart({ thing })} onCommit={commit} onChoose={(thing) => choosePart({ thing, way: thing.goes === "fall" ? "fall" : "throw" })} />}
-      {part.field ? <FieldEditor key={here} shape={part.field} onChange={(field) => changePart({ field })} onCommit={commit} onField={onField} drawViews={drawViews} onBlinds={part.does?.length ? undefined : (blinds) => part.field && choosePart({ field: { ...part.field, blinds } })} onForm={(form) => part.field && choosePart({ field: { ...part.field, form } })} />
-      : <FieldGroup title="Power" hint={part.does?.length ? undefined : power(part, foe?.parts?.foe?.health ?? null)}>
+      {part.field ? <FieldEditor key={here} shape={part.field} of={part.element} look={part.look} onChange={(field) => changePart({ field })} onCommit={commit} onChoose={(field) => choosePart({ field })} onField={onField} drawViews={drawViews} blinds={!part.does?.length} /> : null}
+      {part.field ? !onlyFills(part.element) && !part.does?.length && <FieldGroup title="Power" hint="It works on every enemy who stands in it.">
+        <Slider label="Health it takes each second" min={0} max={300} step={1} value={Math.min(300, part.damage)} onChange={(damage) => changePart({ damage })} onCommit={commit} />
+      </FieldGroup> : <FieldGroup title="Power" hint={part.does?.length ? undefined : power(part, foe?.parts?.foe?.health ?? null)}>
         {part.element === "ghost" ? <>
           <Slider label="Height" unit="m" min={1} max={30} step={0.1} value={part.tall ?? 6} onChange={(tall) => changePart({ tall })} onCommit={commit} />
           <Slider label="Speed" unit="m/s" min={3} max={60} step={0.5} value={part.speed ?? TIMING.ghost.speed} onChange={(speed) => changePart({ speed })} onCommit={commit} />

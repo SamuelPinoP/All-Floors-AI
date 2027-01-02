@@ -14,10 +14,12 @@ from typing import Any, NamedTuple
 
 from app.services.designs import MAX_ROUNDS, NoDesign
 from app.services.spell_helpers import MOST_HELPERS, Helper, called, resized, whole
-from app.services.spell_looks import HAS
+from app.services.spell_fields import measures
+from app.services.spell_looks import HAS, HAS_A_SPACE
 from app.services.spell_things import MOST_THINGS, Thing, is_called, large, named_for, scaled
 from app.services.spells import (
-    FALLING, FREE, MOST_AT_ONCE, ONLY_YOU, PLAIN, SHIP_SPEED, USUAL, FieldShape, Spell, complete_part, usual_damage,
+    A_SECOND, FALLING, FILLS, FREE, MOST_AT_ONCE, ONLY_FILLS, ONLY_YOU, PLAIN, SHIP_SPEED, SIZES, USUAL, FieldShape,
+    Spell, complete_part, field_called, usual_damage, usual_field,
 )
 
 Design = dict[str, Any]
@@ -53,6 +55,10 @@ class Plan(NamedTuple):
     more: tuple[dict[str, Any], float] | None = None
     # What a model is made of, where that is part of the design.
     shown: str = ""
+    # How much longer, wider and higher a space is than one of its outline usually is.
+    sizes: dict[str, float] = {}
+    # It fills a space, and `moves` is its outline.
+    space: bool = False
 
 
 # fmt: off
@@ -130,6 +136,46 @@ _PLANS = (
     Plan("Rising dark", "Low before you, and higher towards the far end", "dark", "rising"),
     Plan("Dark hall", "A high middle with a low side on each hand", "dark", "hall"),
 )
+# How a space that a spell fills can differ when its outline was said (#439). What comes with it is another of the same
+# kind, and how much longer, wider and higher that one is.
+_SPACES: dict[str, tuple[tuple[str, str, dict[str, float], dict[str, Any] | None], ...]] = {
+    "line": (("{Of} line", "It runs straight ahead", {}, None),
+             ("Broad {of} line", "Broader and shorter", {"wide": 2.4, "long": 0.75}, None),
+             ("High {of} line", "Nearly twice as high", {"high": 1.9}, None),
+             ("Long {of} line", "It runs much further", {"long": 1.8}, None),
+             ("Low {of} line", "Low and broad, like a carpet", {"high": 0.7, "wide": 1.8}, None)),
+    "wall": (("{Of} wall", "One wall across your way", {}, None),
+             ("High {of} wall", "Nearly twice as high", {"high": 1.9}, None),
+             ("Long {of} wall", "Nearly twice as long, and a little lower", {"long": 1.8, "high": 0.8}, None),
+             ("Two {of} walls", "One in front of you, and one where you aim", {}, {"at": True, "after": 0.5}),
+             ("Thick {of} wall", "Three times as thick", {"wide": 3.0}, None)),
+    "ring": (("{Of} ring", "One ring, all the way round", {}, None),
+             ("High {of} ring", "Tall and thin, like a tower without a roof", {"high": 2.0, "wide": 0.8}, None),
+             ("Wide {of} ring", "Much wider, and lower", {"long": 1.7, "high": 0.75}, None),
+             ("Two {of} rings", "One ring, and a wider one around it a moment later", {}, {"long": 1.8, "after": 0.7}),
+             ("Small {of} ring", "A tight ring with little room inside", {"long": 0.6}, None)),
+    "dome": (("{Of} dome", "One round dome", {}, None),
+             ("Great {of} dome", "Much larger to every side", {"long": 1.7, "high": 1.6}, None),
+             ("Flat {of} dome", "Wide and low, like a shell", {"long": 1.35, "high": 0.55}, None),
+             ("Small {of} dome", "A small dome, just large enough to stand in", {"long": 0.55, "high": 0.65}, None),
+             ("Two {of} domes", "One dome, and a larger one over it a moment later", {},
+              {"long": 1.6, "high": 1.5, "after": 0.7})),
+    "cone": (("{Of} cone", "It opens wider the further it goes", {}, None),
+             ("Narrow {of} cone", "Narrower, and it goes further", {"wide": 0.5, "long": 1.5}, None),
+             ("Wide {of} cone", "A wide fan close in front of you", {"wide": 1.7, "long": 0.8}, None),
+             ("Two {of} cones", "One cone, and a longer one a moment later", {}, {"long": 1.5, "after": 1.2}),
+             ("High {of} cone", "Nearly twice as high", {"high": 1.9}, None)),
+    "path": (("{Of} path", "It follows your steps", {}, None),
+             ("Broad {of} path", "Nearly twice as broad", {"wide": 1.9}, None),
+             ("High {of} path", "High on both sides of your steps", {"high": 2.0}, None),
+             ("Long {of} path", "It reaches much further back", {"long": 1.9}, None),
+             ("Low {of} path", "Narrow, and only as high as your knees", {"high": 0.55, "wide": 0.7}, None)),
+}
+_OF = {"dark": "dark", "ice": "ice", "fire": "fire", "lightning": "lightning", "mist": "mist"}
+# What each is when nobody said what it's made of.
+_MADE_OF = {"dark": "Dark glass that takes the light", "ice": "Crystals that nobody on foot gets through",
+            "fire": "Flames from the ground up", "lightning": "Bolts without a pause",
+            "mist": "Thick mist that hides you"}
 # How a model gets to the enemy (#434). `moves` is how it goes.
 _SENDS = (
     Plan("From the sky", "{who} drop{s} onto the enemy from high above", "thing", "fall", "fall", 1),
@@ -250,6 +296,15 @@ _MEASURES = (
     ("Pitch", "nearly black inside", {"darkness": 1.35}),
     ("Faint", "a veil that light comes through", {"darkness": 0.6}),
 )
+# The same for a space with any outline. A dome has no width of its own.
+_ROOMS = (
+    ("Larger", "larger to every side", {"long": 1.5, "high": 1.3}),
+    ("Higher", "nearly twice as high", {"high": 1.8}),
+    ("Smaller", "smaller to every side", {"long": 0.65, "high": 0.8}),
+    ("Broader", "nearly twice as broad", {"wide": 1.8}),
+    ("Lasting", "and it stays twice as long", {"stays": 2.0}),
+    ("Brief", "but gone in half the time", {"stays": 0.5}),
+)
 _MOODS = {
     "calm": ("Calmer", {"speed": 0.75, "bright": 0.8, "light": 0.6, "loud": 0.6, "trail": 0.7}),
     "wild": ("Wilder", {"speed": 1.3, "bright": 1.3, "light": 1.5, "loud": 1.2, "trail": 1.7}),
@@ -278,7 +333,8 @@ def recipe_of(
     if kept.get("speed") not in (None, SHIP_SPEED) and "speed" not in said:
         said.append("speed")
     if spell.field:
-        usual = FieldShape()
+        kept["field"] = spell.field.saved()
+        usual = FieldShape.model_validate(usual_field(spell.element, spell.field.outline))
         said += [part for part in ("form", "long", "wide", "high", "darkness", "stays")
                  if getattr(spell.field, part) != getattr(usual, part)]
     if call := _call(kept):
@@ -318,10 +374,71 @@ def _plans(recipe: Recipe) -> tuple[Plan, ...]:
     """The ways that fit what it's for."""
     if recipe.spell["element"] == "thing":
         return _SENDS
+    if _is_space(recipe):
+        return _spaces(recipe)
     if not _mine(recipe.spell):
         return _PLANS
     return _CALLS if _call(recipe.spell) else _JUMPS if any(
         effect["what"] == "jump" for effect in recipe.spell["does"]) else _PLANS
+
+
+def _is_space(recipe: Recipe) -> bool:
+    """Whether it fills a space, other than with a line of dark glass: that has forms of its own."""
+    field = recipe.spell.get("field")
+    return bool(field) and (recipe.spell["element"] != "dark" or field.get("outline", "line") != "line"
+                            or "element" not in recipe.said or "outline" in recipe.said and "form" not in recipe.said)
+
+
+def _spaces(recipe: Recipe) -> tuple[Plan, ...]:
+    """Every way for the space of this spell to be."""
+    element, outline = recipe.spell["element"], recipe.spell["field"].get("outline", "line")
+    if "element" not in recipe.said:
+        kinds = [element, *(fill for fill in _MADE_OF if fill != element)]
+        return tuple(Plan(f"{outline.capitalize()} of {FILLS[fill]}", _MADE_OF[fill], fill, outline, space=True)
+                     for fill in kinds)
+    if "outline" not in recipe.said:
+        # One of each outline, the usual one first.
+        each = [outline, *(other for other in _SPACES if other != outline)]
+        return tuple(Plan(field_called(element, {"outline": other}), _SPACES[other][0][1], element, other, space=True)
+                     for other in each)
+    return tuple(
+        Plan(name.replace("{Of}", _OF[element].capitalize()).replace("{of}", _OF[element]), says, element, outline,
+             sizes=sizes, more=(more, 0.5) if more else None, space=True)
+        for name, says, sizes, more in _SPACES[outline])
+
+
+def _space(
+    recipe: Recipe, plan: Plan, changes: tuple[dict[str, float], ...]
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """The field of a design, with what the sentence said of it, and what comes with it."""
+    kept, element, outline = recipe.spell["field"], plan.element, plan.moves
+    field = {**usual_field(element, outline), **{part: kept[part] for part in ("darkness", "stays", "blinds")}}
+    if outline == kept.get("outline", "line"):
+        field |= kept
+    else:
+        field |= {part: kept[part] for part in ("long", "wide", "high") if part in recipe.said}
+        field |= {"at": kept["at"]} if kept.get("at") else {}
+    for change in (plan.sizes, *changes):
+        for part, times in change.items():
+            if part in field and part not in recipe.said:
+                field[part] = _sized(part, field[part] * times, outline)
+    more = []
+    if plan.more:
+        other = {**field}
+        for part, times in plan.more[0].items():
+            if part in ("long", "wide", "high"):
+                other[part] = _sized(part, other[part] * times, outline)
+        if plan.more[0].get("at"):
+            other = {part: value for part, value in other.items() if part != "at"} | (
+                {} if field.get("at") else {"at": "aim"})
+        more = [{"element": element, "field": FieldShape.model_validate(other).saved(),
+                 "after": plan.more[0]["after"]}]
+    return FieldShape.model_validate(field).saved(), more
+
+
+def _sized(part: str, value: float, outline: str) -> float:
+    least, most = {"darkness": (0, 1), "stays": (1, 120)}.get(part) or SIZES[outline][part][:2]
+    return round(min(most, max(least, value)), 2 if part == "darkness" else 1)
 
 
 def _comes(recipe: Recipe, design: Design, at: int, rng: random.Random) -> Design:
@@ -378,6 +495,9 @@ def _fits(recipe: Recipe, plan: Plan) -> bool:
             "goes" in said and plan.moves != kept["thing"]["goes"] or "shown" in said and plan.shown
             # Six of them are another design only when nobody said how many, or how hard each one hits.
             or plan.count != _count(recipe, plan.count) or plan.size > 2 and "size" in said)
+    if plan.space:
+        return not (plan.more and (kept.get("more") or kept.get("does")) or set(plan.sizes) & set(recipe.said)
+                    or plan.more and {"long", "high"} & set(recipe.said) & set(plan.more[0]))
     if plan.element in ("dark", "ghost"):
         # Something else with it would do more than what was asked for.
         if plan.more and (kept.get("more") or kept.get("does")):
@@ -423,6 +543,22 @@ def _design(recipe: Recipe, plan: Plan, name: str, says: str, *changes: dict[str
         spell |= made
         spell["name"] = kept.get("name") or named_for(made["thing"], made["count"])
         look = _look(recipe, element, {"speed": plan.speed, **plan.look}, *changes)
+    elif plan.space:
+        spell["field"], more = _space(recipe, plan, changes)
+        spell |= {"more": more} if more and not spell.get("more") else {}
+        if not kept.get("name"):
+            spell["name"] = field_called(element, spell["field"])
+        if element not in ONLY_FILLS:
+            harm = kept["damage"] if kept.get("damage") else A_SECOND
+            spell["damage"] = harm
+            for part in more:
+                part["damage"] = harm
+        stays = spell["field"]["stays"]
+        says = f"{says}: {measures(spell['field'])}" + (f", for {stays:g} seconds" if stays != 12 else "")
+        kept = ({part: times for part, times in change.items() if part in HAS_A_SPACE} for change in changes)
+        look = _look(recipe, element, plan.look, *kept)
+        look = {**look, "size": 1.0, "speed": 1.0, "trail": 1.0} if look else None
+        look = None if look == PLAIN else look
     elif element == "dark":
         spell["field"] = {**FieldShape().model_dump(), **(kept.get("field") or {})}
         if "form" not in recipe.said:
@@ -527,6 +663,9 @@ def _expected(recipe: Recipe, plans: list[Plan]) -> list[Plan]:
     usual = USUAL[recipe.spell["element"]]
     if _only_you(recipe.spell) and "element" not in recipe.said:
         return sorted(plans, key=lambda plan: plan.element != recipe.spell["element"])[:1]
+    if _is_space(recipe):
+        return [plan for plan in plans if plan.element == recipe.spell["element"]
+                and plan.moves == recipe.spell["field"].get("outline", "line")][:1]
     return [plan for plan in plans if plan.element == recipe.spell["element"]
             and (plan.element in ("dark", "ghost") or plan.way == (recipe.spell.get("way") or usual.way)
                  or plan.element == "thing" and plan.moves == recipe.spell["thing"]["goes"])][:1]
@@ -537,6 +676,8 @@ def _own(recipe: Recipe) -> list[Plan]:
     kept, element = recipe.spell, recipe.spell["element"]
     if element == "thing":
         return [next(plan for plan in _SENDS if plan.moves == kept["thing"]["goes"] and not plan.shown)]
+    if _is_space(recipe):
+        return [_spaces(recipe)[0]]
     usual = USUAL[element]
     moves = (kept.get("field") or {}).get("form", "wall") if element == "dark" else kept.get("moves") or "fan"
     plan = next((plan for plan in _plans(recipe) if plan.element == element and plan.moves == moves and (
@@ -547,6 +688,8 @@ def _own(recipe: Recipe) -> list[Plan]:
 def _ways(recipe: Recipe, ways: Any) -> list[tuple[str, str, dict[str, float]]]:
     """Those of them that change something the sentence left open."""
     can = _can(recipe.spell["element"]) if "element" in recipe.said else _can("ice") & _can("lightning")
+    if ways is _ROOMS:
+        can = {"long", "high", "stays", *(() if recipe.spell["field"].get("outline") == "dome" else ("wide",))}
     return [(name, says, change) for name, says, change in ways
             if any(part in can and part not in recipe.said for part in change)
             # Nobody who said how large a model is gets one of another size.
@@ -557,6 +700,8 @@ def _ways(recipe: Recipe, ways: Any) -> list[tuple[str, str, dict[str, float]]]:
 
 def _others(plan: Plan) -> Any:
     """What can be different when the way stays the same."""
+    if plan.space:
+        return _ROOMS
     return {"dark": _MEASURES, "thing": _PACES}.get(plan.element, _WEIGHTS[1:])
 
 
@@ -571,7 +716,7 @@ def _other(
 ) -> Design:
     """A plan with something else about it."""
     label = f"{name} {plan.name[0].lower()}{plan.name[1:]}"
-    if plan.element != "dark":
+    if plan.element != "dark" or plan.space:
         return _design(recipe, plan, label, f"{like}, {says}", change)
     was = {**FieldShape().model_dump(), **(recipe.spell.get("field") or {})}
     shape = {part: round(min(1.0, was[part] * times), 2) if part == "darkness" else round(was[part] * times, 1)
@@ -608,7 +753,9 @@ def alike(recipe: Recipe, design: Design, rng: random.Random) -> list[Design]:
             made.append((_with_helper(one, helper, much), says))
         return [{**one, "differs": f"Like it, {says}. {one['differs'].split('. ')[-1]}"}
                 for one, says in rng.sample(made, min(COUNT, len(made)))]
-    if plan.element == "dark":
+    if _is_space(recipe):
+        ways = _ways(recipe, _ROOMS)
+    elif plan.element == "dark":
         ways = [(name, says, change) for name, says, change in _MEASURES if not set(change) & set(recipe.said)]
     else:
         fixed = {*recipe.said, *(("count",) if "damage" in recipe.said or recipe.spell.get("does") else ())}
@@ -672,6 +819,8 @@ def changed(
             recipe.said = list(dict.fromkeys([*recipe.said, part]))
     if "field" in now and now["field"] != was.get("field"):
         recipe.spell["field"] = now["field"]
+        if now["field"].get("outline") != (was.get("field") or {}).get("outline"):
+            recipe.said = list(dict.fromkeys([*recipe.said, "outline"]))
     if "thing" in now and now["thing"] != was.get("thing"):
         recipe.spell["thing"] = now["thing"]
         recipe.said = list(dict.fromkeys([*recipe.said, *(
