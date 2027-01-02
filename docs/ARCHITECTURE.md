@@ -366,7 +366,7 @@ projects(
   history TEXT,        -- JSON array, max 20 entries
   picture BLOB,        -- small JPEG for the home screen, with picture_at
   deleted_at TEXT,     -- set by a delete, which can be undone until the app starts again
-  base TEXT,           -- the first scene of a world from another program, which has no plan to rebuild it from
+  base TEXT,           -- the first scene of a world that no plan can rebuild: one from another program, or the clearing (#604)
   scene_edits TEXT,    -- JSON array of object edits replayed after rebuild
   master_id TEXT,      -- the master this world is a floor of, with its place
   place TEXT,          -- JSON: number, x, z, size_m, turn

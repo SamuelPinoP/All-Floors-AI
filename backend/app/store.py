@@ -541,8 +541,13 @@ class Store:
         assert added is not None
         return added
 
+    def keep_beginning(self, project_id: str) -> None:
+        """Remember the scene as it is now, for a world that its plan can't make again."""
+        with self._connect() as con:
+            con.execute("UPDATE projects SET base=preview WHERE id=?", (project_id,))
+
     def base(self, project_id: str) -> dict[str, Any] | None:
-        """The scene a world from a file began with, when there is no plan to make it from again."""
+        """The scene a world began with, when there is no plan to make it from again."""
         with self._connect() as con:
             row = con.execute("SELECT base FROM projects WHERE id=?", (project_id,)).fetchone()
         return _loads(row["base"]) if row else None
