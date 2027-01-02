@@ -1,4 +1,5 @@
 import type { Preview } from "../types";
+import { legs } from "../lib/people";
 import { shapeOf } from "./ground/shape";
 import type { Rock } from "./scenery/rockPlaces";
 
@@ -30,6 +31,14 @@ export function groundUse(preview: Pick<Preview, "objects" | "roads" | "terrain"
     return t * t * (3 - 2 * t);
   };
   for (const object of preview.objects) {
+    // Who walks the same way every day wears it into the ground: a narrow line of soil with thin grass on it.
+    if (object.person?.doing === "walk") for (const [[ax, az], [bx, bz]] of legs(object)) {
+      const dx = bx - ax, dz = bz - az, length = dx * dx + dz * dz || 1, half = Math.max(0.28, cell * 0.6);
+      paint((ax + bx) / 2, (az + bz) / 2, Math.sqrt(length) / 2 + half + 0.9, (wx, wz) => {
+        const t = Math.min(1, Math.max(0, ((wx - ax) * dx + (wz - az) * dz) / length)), distance = Math.hypot(wx - ax - dx * t, wz - az - dz * t);
+        return [0, fade(distance, half * 0.5, half + 0.8) * 0.62, fade(distance, half * 0.6, half + 0.45) * 0.34];
+      });
+    }
     // Whoever gets up and goes leaves no bare spot behind.
     if (object.kind === "person" || object.parts?.foe) continue;
     const [x, , z] = object.position;

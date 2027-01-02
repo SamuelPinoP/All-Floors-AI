@@ -3,6 +3,7 @@ import { holdPointer } from "./holdPointer";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { Preview, Road, SceneObject } from "../types";
 import { Air } from "./air";
+import { Trodden, type Tread } from "./meadow/trodden";
 import { Life } from "./life/life";
 import { gradeOf, sunShare } from "./grade";
 import { Arrival, arrivalParts, type ArrivalPart, type ArrivalStep } from "./arrival";
@@ -350,6 +351,8 @@ export class SceneView {
   private stage: PlayStage | null = null;
   /** Enemies and spells on the screen, in a world that has any. */
   private foes: Foes | null = null;
+  /** Where the grass was trodden down. */
+  private trodden: Trodden;
   private magic: Magic | null = null;
   /** The models that spells of a played world send. */
   private sent: Models | null = null;
@@ -462,7 +465,8 @@ export class SceneView {
     if (this.quality.bounce) this.bounce = new Bounce(this.renderer, this.quality.bounce, this.lampLight.light, this.rig.suns[this.rig.suns.length - 1]);
     this.waters = new Waters(this.renderer, this.quality, this.reflections.uniforms, this.weather.uniforms);
     this.wild = new Wild(this.quality, () => this.rig.stale());
-    this.forest = new Forest(this.quality, this.foliageWind, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()), this.renderer);
+    this.trodden = new Trodden(this.quality.coverDensity >= 0.5);
+    this.forest = new Forest(this.quality, this.foliageWind, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()), this.renderer, this.trodden.uniforms);
     if (this.quality.contactSamples) {
       if (this.quality.airSteps) this.air = new Air(this.camera, { sun: this.rig.suns, lamps: this.lampLight.light }, this.quality.airSteps);
       this.finish = new Finish(this.renderer, this.scene, this.camera, this.quality.contactSamples, this.air);
@@ -2133,6 +2137,7 @@ export class SceneView {
 
   stopPlay() {
     if (!this.walker) return;
+    this.trodden.clear();
     this.stopPhoto();
     window.removeEventListener("keydown", this.onPlayKeyDown);
     window.removeEventListener("keyup", this.onPlayKeyUp);
@@ -2322,6 +2327,19 @@ export class SceneView {
     // A city of neon has always just had rain.
     this.wetness.value = Math.max(lying.wet, preview.lighting.neon ? 0.85 : 0) * (1 - lying.snow * 0.8);
     this.rig.weather(lying, lightning);
+  }
+
+  /** Everybody and everything that presses the grass where it is. */
+  private *treads(): Generator<Tread> {
+    const { walker, stage } = this;
+    if (walker) { const { x, y, z } = walker.position; yield { key: walker, x, y, z, wide: 0.5 }; }
+    for (const at of this.crowd.bodies()) yield { key: at, x: at.x, y: at.y, z: at.z, wide: 0.45 };
+    for (const live of stage?.game.live.values() ?? []) {
+      const { shown, foe, ally, object: { position: [x, y, z], size } } = live, body = foe ?? ally;
+      // What floats or flies touches nothing.
+      if (body && shown) { if (!(foe && ["float", "fly"].includes(foe.moves))) yield { key: live, x: body.x, y: body.y, z: body.z, wide: Math.max(0.4, body.wide * 0.55) }; }
+      else if (shown && (live.home.parts?.body ?? live.home.parts?.motion)) yield { key: live, x, y, z, wide: Math.min(3, Math.max(0.3, Math.max(size[0], size[2]) * 0.55)) };
+    }
   }
 
   /** Tells leaves, butterflies and birds what the world is like. */
@@ -2517,6 +2535,7 @@ export class SceneView {
     this.below.dispose();
     this.clearScene();
     this.forest.dispose();
+    this.trodden.dispose();
     this.wild.dispose();
     this.crowd.dispose();
     this.tailor.dispose();
@@ -2673,7 +2692,7 @@ export class SceneView {
     this.groundCover = null;
     const plants = groundKinds(preview).kinds.map(({ theme, preset }) => planting(theme, preset));
     if (!plants.some(Boolean)) return;
-    this.groundCover = this.track(new GroundCover(preview, plants, surface, outside, this.quality, this.foliageWind, this.rig.uniforms.lightDirection));
+    this.groundCover = this.track(new GroundCover(preview, plants, surface, outside, this.quality, this.foliageWind, this.rig.uniforms.lightDirection, this.trodden.uniforms));
     this.groundCover.group.visible = !preview.terrain_material && !this.tinted;
     this.terrainGroup.add(this.groundCover.group);
   }
@@ -3163,6 +3182,7 @@ export class SceneView {
     if (this.field && this.rig.state) this.field.update(delta, this.rig.state, this.scene.environment);
     if (this.groundCover && this.preview) {
       const { x, z } = this.camera.position;
+      if (this.walker && !this.paused) this.trodden.update(this.renderer, delta, this.treads(), this.walker.position, (tx, tz) => this.ground(tx, tz));
       this.groundCover.update(this.renderer, this.camera, groundHeight(this.preview.terrain, x, z), this.walker?.position ?? null);
     }
     if (this.probe) this.tryPart(performance.now() - began);
