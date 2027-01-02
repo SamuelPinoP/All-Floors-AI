@@ -2396,7 +2396,8 @@ def describe_an_enemy(studio: Studio) -> str:
     page.wait_for_timeout(3000)
     studio.shot("creature-panel")
 
-    page.get_by_role("button", name="Play world").click(timeout=GENERATION_TIMEOUT_MS)
+    # The place where Play usually begins can be far from where somebody put an enemy, so it can begin in front of one.
+    panel.get_by_role("button", name="Meet it in Play").click(timeout=GENERATION_TIMEOUT_MS)
     page.wait_for_function("document.querySelector('[data-enemy]')?.style.opacity === '1'", timeout=120_000)
     page.wait_for_timeout(4000)
     studio.shot("creature-play")
