@@ -9,6 +9,7 @@ import { Places, type Plant } from "./meadow/places";
 import type { Quality } from "./quality";
 import { GROUND_RULES, KINDS, type TerrainSurface } from "./terrainSurface";
 import { treeKind } from "./forest";
+import { NAMED_TREES } from "./treeHabits";
 import type { TreeKind } from "./treeShapes";
 import type { Trodden } from "./meadow/trodden";
 import { CONE, FLOOR, LEAF, NEEDLES, SEEDLING, TWIG } from "./meadow/forestFloor";
@@ -161,7 +162,7 @@ export class GroundCover {
     if (plants.reeds) add("reed", "reeds", { reach: 95, gap: 0.62, amount: plants.reeds * 1.5 }, [tuft(6, fine ? 6 : 3), tuft(6, 3)], REED);
     // Fallen leaves under broad trees, needles and cones under firs, and twigs under both, on any land where plants grow.
     const trees = fine ? preview.objects.map(treeKind) : [], share = (kind: TreeKind) => trees.filter((own) => own === kind).length / Math.max(1, trees.filter(Boolean).length);
-    const own = share("broadleaf"), firs = share("pine");
+    const own = share("broadleaf") + NAMED_TREES.reduce((sum, kind) => sum + share(kind), 0), firs = share("pine");
     if (own + firs > 0) {
       if (own) {
         add("leaf", "all", { reach: 7, gap: 0.075, amount: own * 1.9, salt: 611.7 }, [FLOOR.leaf(true)], LEAF);

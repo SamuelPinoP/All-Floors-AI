@@ -15,6 +15,8 @@ export interface LeafPlan {
   along: number;
   /** Side shoots, how long they are next to an elm's, and how far they open. */
   shoots: number; reach: number; open: number;
+  /** How much shorter than the longest a side shoot can be. Without it a sprig looks like one large leaf from far away. */
+  ragged?: number;
   /** Leaves on a shoot and on the stem, where they begin on each, and how long they are. */
   leaves: [count: number, from: number, long: number]; stem: [count: number, from: number, long: number];
   /** How far a leaf opens from its twig, how long its stalk is, and how much it hangs. */
@@ -29,14 +31,14 @@ const ELM: LeafPlan = {
 export const LEAVES: Record<BroadLeaf, LeafPlan> = {
   broadleaf: ELM,
   // Round lobes, widest beyond the middle, in bunches at the end of each shoot.
-  oak: { ...ELM, swell: 1.18, round: 0.70, lobes: 4.2, bays: 0.46, teeth: [0, 1], wide: [0.54, 0.12], along: 20, shoots: 8, leaves: [6, 0.42, 0.185], stem: [7, 0.52, 0.185], turn: 0.62, stalk: 0.06, hang: 0.04 },
+  oak: { ...ELM, swell: 1.18, round: 0.70, lobes: 4.2, bays: 0.46, teeth: [0, 1], wide: [0.54, 0.12], along: 20, shoots: 9, ragged: 0.55, leaves: [7, 0.26, 0.150], stem: [9, 0.36, 0.150], turn: 0.62, stalk: 0.06, hang: 0.04 },
   // Small and pointed, with a broad foot and sharp teeth, on twigs as thin as hair.
-  birch: { ...ELM, swell: 0.54, round: 1.02, teeth: [0.16, 13], wide: [0.66, 0.12], along: 10, shoots: 11, reach: 0.92, open: 0.86, leaves: [7, 0.16, 0.096], stem: [11, 0.24, 0.096], turn: 0.72, stalk: 0.34, hang: 0.28 },
+  birch: { ...ELM, swell: 0.54, round: 1.02, teeth: [0.16, 13], wide: [0.66, 0.12], along: 10, shoots: 11, reach: 0.86, open: 0.80, ragged: 0.5, leaves: [7, 0.16, 0.090], stem: [12, 0.20, 0.090], turn: 0.72, stalk: 0.34, hang: 0.28 },
   // Long and narrow on a whip of a shoot.
-  willow: { ...ELM, swell: 0.80, round: 0.92, teeth: [0.05, 31], wide: [0.13, 0.05], along: 8, shoots: 5, reach: 0.62, open: 0.48, leaves: [7, 0.14, 0.178], stem: [19, 0.06, 0.182], turn: 0.42, stalk: 0.05, hang: 0.02 },
+  willow: { ...ELM, swell: 0.80, round: 0.92, teeth: [0.05, 31], wide: [0.13, 0.05], along: 8, shoots: 5, reach: 0.34, open: 0.42, ragged: 0.4, leaves: [6, 0.10, 0.128], stem: [25, 0.04, 0.132], turn: 0.42, stalk: 0.05, hang: 0.02 },
   // A broad triangle on a long stalk, which is why poplars rustle first.
-  poplar: { ...ELM, swell: 0.47, round: 0.82, teeth: [0.06, 23], wide: [0.84, 0.14], along: 10, shoots: 8, reach: 0.86, open: 0.72, leaves: [6, 0.24, 0.118], stem: [9, 0.28, 0.124], turn: 0.66, stalk: 0.44, hang: 0.02 },
-  apple: { ...ELM, swell: 0.86, round: 0.74, teeth: [0.06, 26], wide: [0.56, 0.12], along: 9, shoots: 8, reach: 0.9, open: 1.0, leaves: [7, 0.30, 0.136], stem: [8, 0.38, 0.14], turn: 0.70, stalk: 0.20, hang: 0.12 },
+  poplar: { ...ELM, swell: 0.47, round: 0.82, teeth: [0.06, 23], wide: [0.84, 0.14], along: 10, shoots: 10, reach: 0.72, open: 0.56, ragged: 0.5, leaves: [6, 0.20, 0.104], stem: [12, 0.18, 0.108], turn: 0.66, stalk: 0.44, hang: 0.02 },
+  apple: { ...ELM, swell: 0.86, round: 0.74, teeth: [0.06, 26], wide: [0.56, 0.12], along: 9, shoots: 9, reach: 0.86, open: 0.92, ragged: 0.5, leaves: [6, 0.26, 0.128], stem: [10, 0.28, 0.13], turn: 0.70, stalk: 0.20, hang: 0.12 },
 };
 
 /** How wide a leaf is at `t` along it, next to its widest place. */

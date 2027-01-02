@@ -48,7 +48,7 @@ export function sprigShape(look: number, spare = false, kind: BroadLeaf = "broad
   const steps = spare ? 3 : 8;
   twig(cut, Array.from({ length: steps + 1 }, (_, i) => stem(i / steps)), 0.0085);
   for (let shoot = 0; shoot < plan.shoots; shoot++) {
-    const t = 0.10 + shoot * gap, side = shoot % 2 ? 1 : -1, from = stem(t), long = (0.47 - Math.abs(t - 0.30) * 0.42) * (0.86 + random() * 0.24) * plan.reach, angle = plan.open + random() * 0.25 - t * 0.5;
+    const t = 0.10 + shoot * gap, side = shoot % 2 ? 1 : -1, from = stem(t), long = (0.47 - Math.abs(t - 0.30) * 0.42) * (0.86 + random() * 0.24) * plan.reach * (plan.ragged ? 1 - random() * plan.ragged : 1), angle = plan.open + random() * 0.25 - t * 0.5;
     const away = new THREE.Vector3(side * Math.sin(angle), Math.cos(angle), (random() - 0.5) * 0.9), bow = side * -0.08;
     const at = (s: number) => from.clone().addScaledVector(away, long * s).add(new THREE.Vector3(bow * s * s, 0.05 * s * s, 0));
     twig(cut, (spare ? [0, 0.5, 1] : [0, 0.25, 0.5, 0.75, 1]).map(at), 0.0048);

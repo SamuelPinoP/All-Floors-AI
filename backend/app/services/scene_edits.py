@@ -150,7 +150,7 @@ class AddObject(EditModel):
     seed: int | None = Field(default=None, ge=0, le=999_999)
     color: str = PLAIN_COLOR
     rotation_y: Angle = 0
-    species: Literal["pine", "broadleaf", "palm", "dead"] | None = None
+    species: Literal["pine", "broadleaf", "palm", "dead", "oak", "birch", "willow", "poplar", "apple"] | None = None
     # What it does in Play. A door, coin, button, flag or sign has a behaviour of its own.
     behaviour: Behaviour | None = None
     text: str | None = Field(default=None, min_length=1, max_length=240)

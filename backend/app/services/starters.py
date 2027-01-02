@@ -8,6 +8,7 @@ from typing import Any
 
 from app.engines.blockout import PROP_DIMS, TREES
 from app.engines import bridges
+from app.engines.tree_kinds import KINDS as NAMED_TREES, Age
 from app.engines.walls import KINDS
 from app.orchestrator.heuristic import heuristic_blueprint
 from app.schemas import EnvironmentBlueprint
@@ -26,6 +27,13 @@ def _tree(species: str, label: str, scale: float = 1.0, name: str = "") -> tuple
     size = (round(width * scale, 2), round(height * scale, 2), round(width * scale, 2))
     known = species if species in ("pine", "broadleaf", "palm", "dead") else None
     return name or species, label, "Trees and plants", {"kind": "tree", "size": size, "color": green, "species": known}
+
+
+def _named_tree(species: str, label: str, age: Age = "grown") -> tuple[str, str, str, dict]:
+    kind = NAMED_TREES[species]
+    width, height = kind.size(age)
+    return species if age == "grown" else f"{age}_{species}", label, "Trees and plants", {
+        "kind": "tree", "size": (width, height, width), "color": kind.green, "species": species}
 
 
 def _prop(kind: str, label: str, color: str, group: str = "Street", name: str = "") -> tuple[str, str, str, dict]:
@@ -75,6 +83,12 @@ _STARTERS = [
     _tree("broadleaf", "Leafy tree"), _tree("pine", "Pine"), _tree("palm", "Palm"),
     _tree("broadleaf", "Young tree", 0.5, "young"), _tree("pine", "Tall pine", 1.6, "tall_pine"),
     _tree("dead", "Bare tree"),
+    _named_tree("oak", "Oak"), _named_tree("oak", "Old oak", "old"), _named_tree("oak", "Young oak", "young"),
+    _named_tree("birch", "Birch"), _named_tree("birch", "Old birch", "old"),
+    _named_tree("birch", "Young birch", "young"),
+    _named_tree("willow", "Weeping willow"), _named_tree("willow", "Old willow", "old"),
+    _named_tree("poplar", "Poplar"), _named_tree("poplar", "Young poplar", "young"),
+    _named_tree("apple", "Apple tree"), _named_tree("apple", "Old apple tree", "old"),
     _prop("vehicle", "Red car", "#a5382f", "Cars", "red_car"),
     _prop("vehicle", "Blue car", "#2f5f8f", "Cars", "blue_car"),
     _prop("vehicle", "White car", "#e6e6e2", "Cars", "white_car"),

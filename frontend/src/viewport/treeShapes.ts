@@ -428,7 +428,7 @@ function named(habit: Habit, random: () => number, detail: TreeDetail): TreeShap
     const ends = joints.map((_, i) => i).filter((i) => joints[i].tips <= 2 && joints[i].parent > 0), rim = ends.filter((i) => Math.hypot(joints[i].at.x - crown.x, joints[i].at.z - crown.z) > R * 0.34);
     for (let i = 0; i < strands.count; i++) {
       const index = (i % 4 ? rim : ends)[Math.floor(random() * (i % 4 ? rim : ends).length)], start = joints[index].at, away = Math.atan2(start.z - crown.z, start.x - crown.x) + either() * 1.1;
-      const low = Math.min(start.y - 0.3, H * of(strands.low)), out = (0.25 + random() * 0.55) * Math.min(1, R / 4), fall = start.y - low, steps = Math.max(2, Math.round(fall / (sprig.size[0] * 0.62)));
+      const low = Math.max(Math.min(start.y - 0.3, H * of(strands.low)), start.y - of(strands.long)), out = (0.25 + random() * 0.55) * Math.min(1, R / 4), fall = start.y - low, steps = Math.max(2, Math.round(fall / (sprig.size[0] * 0.62)));
       const at = (t: number) => new THREE.Vector3(start.x + Math.cos(away) * out * (1 - (1 - t) ** 3), start.y + 0.12 * Math.sin(Math.min(1, t * 5) * Math.PI) - fall * t ** 1.15, start.z + Math.sin(away) * out * (1 - (1 - t) ** 3));
       const hinge = { at: start, beat: random() };
       if (detail === 0) { wood.hinge = hinge; limb(wood, Array.from({ length: 5 }, (_, k) => at(k / 4)), (t) => lerp(0.0075, 0.003, t), 3, swayAt); }

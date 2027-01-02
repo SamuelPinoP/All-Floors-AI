@@ -1,8 +1,9 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import type { Preview, SceneObject } from "../types";
-import { Forest, treeKind } from "./forest";
+import { exportTrees, Forest, treeKind, treeModel } from "./forest";
 import { quality } from "./quality";
+import { ageOf, AGES, EACH, HABITS, NAMED_TREES, type NamedTree } from "./treeHabits";
 import { treeShape, type TreeDetail, type TreeKind } from "./treeShapes";
 
 const KINDS: TreeKind[] = ["pine", "broadleaf", "palm", "dead"];
@@ -147,5 +148,56 @@ describe("forest", () => {
     expect(treeKind(tree("a", 0, 0, "grass_tuft"))).toBeNull();
     expect(treeKind({ ...tree("a", 0, 0), kind: "prop" })).toBeNull();
     expect(treeKind({ ...tree("a", 0, 0), material: {} as SceneObject["material"] })).toBeNull();
+  });
+});
+
+describe("trees with a name (#384)", () => {
+  const AGED = NAMED_TREES.flatMap((kind) => AGES.map((age, i) => ({ kind, age, variant: i * EACH })));
+  const sized = (species: string, height: number, width: number) => ({ ...tree(`${species}-${height}`, 0, 0, `${species}_tree`), species, size: [width, height, width] }) as unknown as SceneObject;
+  /** How much of its height lies below most of its leaves, and how wide the leaves are at the top and at the bottom. */
+  const crown = (kind: TreeKind, variant: number) => {
+    const at = treeShape(kind, variant, 1).leaves!.getAttribute("position"), high = Array.from({ length: at.count }, (_, i) => at.getY(i)).sort((a, b) => a - b);
+    const wide = (from: number, to: number) => Math.max(0, ...Array.from({ length: at.count }, (_, i) => at.getY(i) >= from && at.getY(i) <= to ? Math.hypot(at.getX(i), at.getZ(i)) : 0));
+    return { low: high[Math.floor(high.length * 0.03)], top: wide(0.88, 1.3), middle: wide(0.4, 0.7) };
+  };
+
+  it("stand on the ground, fill their place and get lighter with distance", () => {
+    for (const { kind, variant } of AGED) {
+      const faced = ([0, 1, 2] as TreeDetail[]).map((detail) => {
+        const { wood, leaves } = treeShape(kind, variant, detail), box = new THREE.Box3();
+        for (const part of [wood, leaves!]) { part.computeBoundingBox(); box.union(part.boundingBox as THREE.Box3); }
+        expect(box.min.y).toBeGreaterThan(-0.1);
+        expect(box.max.y).toBeGreaterThan(0.85);
+        expect(box.max.y).toBeLessThan(1.25);
+        expect(Math.max(box.max.x, -box.min.x, box.max.z, -box.min.z)).toBeLessThan(0.95);
+        return faces(wood) + faces(leaves);
+      });
+      expect(faced[1]).toBeLessThan(faced[0] * 0.4);
+      expect(faced[2]).toBeLessThan(560);
+    }
+  });
+
+  it("have an outline of their own: a willow hangs to the ground, a poplar is a column and a birch has a narrow top", () => {
+    const grown = Object.fromEntries(NAMED_TREES.map((kind) => [kind, crown(kind, EACH)]));
+    expect(grown.willow.low).toBeLessThan(0.25);
+    expect(grown.oak.low).toBeGreaterThan(grown.willow.low + 0.05);
+    expect(grown.birch.top).toBeLessThan(grown.birch.middle * 0.8);
+    const size = (kind: NamedTree) => HABITS[kind].grown;
+    expect(size("poplar").height / size("poplar").width).toBeGreaterThan(4);
+    expect(size("oak").width).toBeGreaterThan(size("oak").height);
+  });
+
+  it("are as old as they are large, and the studio draws every size that a new world gives them", () => {
+    for (const kind of NAMED_TREES) for (const age of AGES) expect(ageOf(kind, HABITS[kind][age].height, HABITS[kind][age].width)).toBe(age);
+    const [young, old] = [sized("oak", 4.6, 3.4), sized("oak", 13, 17)];
+    expect(treeKind(young)).toBe("oak");
+    expect(treeModel(young, "oak")).not.toBe(treeModel(old, "oak"));
+  });
+
+  it("bear apples, in their own colours, that go with the tree into a file", () => {
+    const { fruit } = treeShape("apple", EACH, 0), [group] = exportTrees([sized("apple", 5, 5.8)]);
+    expect(faces(fruit!)).toBeGreaterThan(2000);
+    expect(treeShape("oak", EACH, 0).fruit).toBeUndefined();
+    expect(group.getObjectByName("Fruit")).toBeDefined();
   });
 });

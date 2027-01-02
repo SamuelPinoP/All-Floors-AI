@@ -10,9 +10,9 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.engines.asset_mesh import build_asset_mesh
+from app.engines.asset_mesh import BROAD_LEAVED, build_asset_mesh
 
-Species = Literal["pine", "broadleaf", "shrub", "grass", "moss"]
+Species = Literal["pine", "broadleaf", "shrub", "grass", "moss", "oak", "birch", "willow", "poplar", "apple"]
 Biome = Literal["any", "grass", "rock", "sand", "snow"]
 Coordinate = Annotated[float, Field(ge=-2000, le=2000, allow_inf_nan=False)]
 
@@ -63,11 +63,11 @@ def ground(terrain: dict, x: float, z: float) -> tuple[float, float, int]:
 def foliage_asset(spec: dict[str, Any], size: list[float], color: str) -> dict[str, Any]:
     species, seed, detail = spec["species"], spec["seed"], spec["detail"]
     archetype = {"pine": "pine_tree", "broadleaf": "broadleaf_tree", "shrub": "shrub",
-                 "grass": "grass_tuft", "moss": "moss_patch"}[species]
+                 "grass": "grass_tuft", "moss": "moss_patch"}.get(species, f"{species}_tree")
     params: dict[str, Any] = {"seed": seed, "detail": detail}
     if species == "pine":
         params.update(layers=3 + detail // 6, segments=6 + detail // 8)
-    elif species == "broadleaf":
+    elif archetype in BROAD_LEAVED:
         params.update(branches=3 + detail // 6, canopy=4 + detail // 3)
     materials = {"body": "#4a3628", "trim": color, "glass": color, "glow": color}
     recipe = {"engine": "p2w-assets-v1", "archetype": archetype, "label": species.title(),

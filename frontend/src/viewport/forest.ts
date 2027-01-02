@@ -32,7 +32,7 @@ export function treeKind(object: Pick<SceneObject, "kind" | "asset" | "material"
 /** Which of its kind's few shapes a tree has, so that alike trees can share one model. */
 export const treeModel = (object: SceneObject, kind: TreeKind) => `${kind}-${growingShape(treeOf(object, kind))}`;
 /** Which of its kind's shapes something that grows has. */
-export const growingShape = ({ kind, shape, height }: Pick<Growing, "kind" | "shape" | "height">) => isNamed(kind) ? AGES.indexOf(ageOf(kind, height)) * EACH + shape % EACH : shape % SHAPES;
+export const growingShape = ({ kind, shape, height, width }: Pick<Growing, "kind" | "shape" | "height" | "width">) => isNamed(kind) ? AGES.indexOf(ageOf(kind, height, width)) * EACH + shape % EACH : shape % SHAPES;
 
 /** Something with bark or leaves that stands in the world without being one of its objects. */
 export interface Growing {

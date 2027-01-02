@@ -42,7 +42,9 @@ PropKind = Literal[
     "antenna",
     "dumpster",
 ]
-VegetationSpecies = Literal["pine", "broadleaf", "palm", "mixed", "dead", "dry"]
+VegetationSpecies = Literal[
+    "pine", "broadleaf", "palm", "mixed", "dead", "dry", "oak", "birch", "willow", "poplar", "apple",
+]
 SnowCover = Literal["auto", "none", "peaks", "covered"]
 Nature = Literal["wind", "leaves", "stream", "shore", "rain", "thunder", "bird", "crickets"]
 TimeOfDay = Literal["dawn", "day", "dusk", "night"]
@@ -109,6 +111,9 @@ MAX_TREES = 3000
 class VegetationSpec(StrictModel):
     species: VegetationSpecies = "mixed"
     count: int = Field(default=120, ge=0, le=MAX_TREES)
+    # Oaks, birches, willows and others in one wood, each where it grows. Plans saved before trees had kinds have none
+    # of it, so their woods stay as they were.
+    kinds: bool = False
 
 
 class WaterSpec(StrictModel):
