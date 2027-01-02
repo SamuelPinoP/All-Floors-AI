@@ -144,7 +144,7 @@ export class Magic {
         this.dark.happen(event);
         this.ghost.happen(event, cast);
         this.earth.happen(event);
-        if (event.what === "touches") { stage.wear(null); this.touches.happen(event); }
+        if (event.what === "touches") { stage.wear(null); this.touches.happen(event, fight.feet); }
       }
       stage.wear(null);
       for (const thud of thuds) this.earth.thud(thud);
