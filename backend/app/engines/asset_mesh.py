@@ -13,6 +13,8 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
+from app.engines.creatures import KINDS, kind_of
+
 Vec3 = tuple[float, float, float]
 TAU = math.tau
 
@@ -1241,6 +1243,33 @@ def _build_wall(solid: MeshData, params: dict[str, Any], c: dict[str, str], w: f
             _box(solid, -w / 2 + (index + 0.5) * step, h, 0, step * 0.55, 0.6, d, dark, "trim")
 
 
+def _build_creature(
+    solid: MeshData, glow: MeshData, params: dict[str, Any], c: dict[str, str], w: float, h: float, d: float
+) -> None:
+    """A few blocks where the studio models the real body (frontend/src/viewport/creatures)."""
+    form, body, dark = KINDS[kind_of(params.get("kind"))].form, c["body"], c["glass"]
+    if form == "biped":
+        for sign in (-1, 1):
+            _box(solid, sign * w * 0.14, 0, 0, w * 0.16, h * 0.48, h * 0.1, dark, "body")
+            _box(solid, sign * w * 0.36, h * 0.38, 0, w * 0.12, h * 0.42, h * 0.08, body, "body")
+        _box(solid, 0, h * 0.46, 0, w * 0.5, h * 0.38, h * 0.16, body, "body")
+        _box(solid, 0, h * 0.86, 0, h * 0.13, h * 0.14, h * 0.14, c["trim"], "trim")
+        eyes = (h * 0.93, h * 0.075)
+    elif form in ("snake", "blob"):
+        _box(solid, 0, 0, -d * 0.1, w * 0.6, h * 0.35, d * 0.8, body, "body")
+        _box(solid, 0, h * 0.3, d * 0.28, w * 0.45, h * 0.7, d * 0.3, c["trim"], "trim")
+        eyes = (h * 0.85, d * 0.44)
+    else:
+        for side in (-1, 1):
+            for end in (-1, 1):
+                _box(solid, side * w * (0.42 if form == "bug" else 0.3), 0, end * d * 0.2, w * 0.1, h * 0.5, w * 0.1, dark, "body")
+        _box(solid, 0, h * 0.4, -d * 0.04, w * (0.4 if form == "bug" else 0.7), h * 0.45, d * 0.55, body, "body")
+        _box(solid, 0, h * 0.6, d * 0.32, w * 0.4, h * 0.4, d * 0.2, c["trim"], "trim")
+        eyes = (h * 0.85, d * 0.43)
+    for sign in (-1, 1):
+        _box(glow, sign * w * 0.08, eyes[0], eyes[1], w * 0.05, h * 0.03, 0.02, c["glow"], "glow")
+
+
 GAME_PIECES = ("door", "platform", "coin", "button", "flag", "signpost", "block", "ball", "barrel", "golem",
                "wraith")
 
@@ -1473,6 +1502,8 @@ def build_asset_parts(recipe: dict[str, Any], size: tuple[float, float, float]) 
         _build_wall(solid, params, colors, w, h, d)
     elif archetype == "bridge":
         _build_bridge(solid, params, colors, w, h, d)
+    elif archetype == "creature":
+        _build_creature(solid, glow, params, colors, w, h, d)
     elif archetype == "fence":
         _build_fence(solid, params, colors, w, h, d)
     elif archetype in GAME_PIECES:

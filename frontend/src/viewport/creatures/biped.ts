@@ -34,6 +34,8 @@ export interface BipedPlan extends Coloured {
   /** Plates of metal over its shoulders, chest, arms and shins. */
   armour: number;
   metal: V3;
+  /** The relief of that metal, which is how rusty it is. */
+  rust?: number;
   cloth: V3;
   /** What shines in it, for machines and for those with a light inside. */
   light: V3;
@@ -358,7 +360,7 @@ function crown(make: Maker, plan: BipedPlan, nape: V3): [V3, V3] {
 
 /** What it holds and wears, each in a material of its own. */
 function carried(plan: BipedPlan, { up, low, arm, palm, elbow, wrist, shoulder, k }: Frame & { palm: V3; k: number }): Body["layers"] {
-  const metal = new Maker({ ...plan, hair: 0 }), wood = new Maker({ ...plan, hair: 0, grain: 0.03 }), hide = new Maker({ ...plan, hair: 0, grain: 0.014 }), { weapon, armour } = plan, oak: V3 = [0.115, 0.062, 0.030], iron = plan.metal, size = plan.hands ** 0.5 * (0.6 + 0.4 * k);
+  const metal = new Maker({ ...plan, hair: 0, relief: plan.rust ?? 0.1 }), wood = new Maker({ ...plan, hair: 0, grain: 0.03 }), hide = new Maker({ ...plan, hair: 0, grain: 0.014 }), { weapon, armour } = plan, oak: V3 = [0.115, 0.062, 0.030], iron = plan.metal, size = plan.hands ** 0.5 * (0.6 + 0.4 * k);
   // The right hand holds it, upright, a little ahead. Only one side has it.
   const gripAt: V3 = [-(palm[0] - 0.020), palm[1] - 0.030 * plan.hands, palm[2] + 0.006];
   // Along its haft, `y` runs away from the hand and `z` towards its edge.

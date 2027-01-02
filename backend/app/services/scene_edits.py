@@ -12,7 +12,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator, model_validator
 
-from app.engines import bridges, ocean, people, walls
+from app.engines import bridges, creatures, ocean, people, walls
 from app.engines.assets import decorate_assets
 from app.schemas import EnvironmentBlueprint, HEX_COLOR, TerrainPreset, TimeOfDay, Weather
 from app.services import created
@@ -70,13 +70,13 @@ ObjectKind = Literal[
     "building", "tree", "streetlight", "vehicle", "neon_sign", "billboard", "bench",
     "planter", "crate", "vending_machine", "dumpster", "antenna", "person", "prop",
     "door", "platform", "coin", "button", "flag", "signpost", "block", "ball", "barrel", "golem",
-    "wraith", "wall", "bridge",
+    "wraith", "creature", "wall", "bridge",
 ]
 EditableKind = Literal[
     "building", "tree", "streetlight", "vehicle", "neon_sign", "billboard", "bench",
     "planter", "crate", "vending_machine", "dumpster", "antenna", "person",
     "door", "platform", "coin", "button", "flag", "signpost", "block", "ball", "barrel", "golem",
-    "wraith", "wall", "bridge",
+    "wraith", "creature", "wall", "bridge",
 ]
 
 
@@ -142,6 +142,8 @@ class AddObject(EditModel):
     surprise: Surprise | None = None
     wall: WallLook | None = None
     bridge: BridgeLook | None = None
+    # Which creature, and what is unusual about it.
+    creature: creatures.CreatureLook | None = None
     # Which of its many versions the studio builds. Without one, any.
     seed: int | None = Field(default=None, ge=0, le=999_999)
     color: str = PLAIN_COLOR
@@ -184,13 +186,21 @@ class AddObject(EditModel):
             raise ValueError("wall is only valid when kind is wall.")
         if self.bridge is not None and self.kind != "bridge":
             raise ValueError("bridge is only valid when kind is bridge.")
+        if (self.creature is not None) != (self.kind == "creature"):
+            raise ValueError("a creature needs creature, with its kind, and nothing else has it.")
+        if self.kind == "creature":
+            if self.creature.kind not in creatures.KINDS:
+                raise ValueError(f"creature.kind is one of {', '.join(creatures.KINDS)}.")
+            # Without a size it's as large as its kind is.
+            if self.size is None and self.height is None:
+                self.size = tuple(creatures.KINDS[self.creature.kind].size)
         if self.person is not None and self.kind != "person":
             raise ValueError("person is only valid when kind is person.")
         if self.role is not None and self.kind != "person":
             raise ValueError("role is only valid when kind is person.")
         if self.size is not None and (self.height is not None or self.footprint is not None):
             raise ValueError("Use size or height with footprint, not both formats.")
-        if self.kind != "person" and self.size is None and (
+        if self.kind not in ("person", "creature") and self.size is None and (
             (self.height is None and self.floors is None) or self.footprint is None
         ):
             raise ValueError("add_object needs size, or height/floors with a footprint.")
@@ -217,6 +227,7 @@ class UpdateObject(EditModel):
     surprise: Surprise | None = None
     wall: WallLook | None = None
     bridge: BridgeLook | None = None
+    creature: creatures.CreatureLook | None = None
     rotation_y: Angle | None = None
     color: str | None = None
     # What glows in it: the cracks of a golem, the ring of a wraith.
@@ -255,7 +266,7 @@ class UpdateObject(EditModel):
                 self.floors, self.style, self.wall_material, self.window_grid, self.roof,
                 self.door, self.seed, self.rotation_y, self.color, self.glow, self.material,
                 self.clear_material, self.foliage,
-                self.person, self.mood, self.surprise, self.wall, self.bridge,
+                self.person, self.mood, self.surprise, self.wall, self.bridge, self.creature,
             )
         ):
             raise ValueError("update_object needs at least one field to change.")
@@ -835,6 +846,9 @@ def _set_object_color(obj: dict[str, Any], color: str) -> None:
         obj["person"]["jacket"] = color
         return
     materials = obj.setdefault("asset", {}).setdefault("materials", {})
+    if obj["asset"].get("archetype") == "creature" and materials.get("body") != color:
+        # Its belly and its marks go with its back.
+        materials |= creatures.tones(color)
     if obj.get("asset", {}).get("group") == "vegetation":
         for surface in ("trim", "glass", "glow"):
             materials[surface] = color
@@ -842,14 +856,18 @@ def _set_object_color(obj: dict[str, Any], color: str) -> None:
         materials["body"] = color
 
 
-# Enemies with something in them that glows: the cracks of a golem, the ring of a wraith.
-GLOWING = ("golem", "wraith")
+# Enemies with something in them that glows: the cracks of a golem, the ring of a wraith, the eyes of a creature.
+GLOWING = ("golem", "wraith", "creature")
 
 
 def _set_object_glow(obj: dict[str, Any], glow: str) -> None:
     obj["accent"] = glow
-    materials = obj.setdefault("asset", {}).setdefault("materials", {})
-    materials["trim"] = materials["glow"] = glow
+    asset = obj.setdefault("asset", {})
+    materials = asset.setdefault("materials", {})
+    if asset.get("archetype") == "creature":
+        materials["glow"], asset["params"]["eyes"] = glow, "glow"
+    else:
+        materials["trim"] = materials["glow"] = glow
 
 
 def _ensure_assets(blueprint: EnvironmentBlueprint, objects: list[dict[str, Any]]) -> None:
@@ -870,7 +888,8 @@ def _behave(
         fresh = behaviour(name, obj["size"], text=text)
         return Parts.model_validate((obj.get("parts") or {}) | {"sound": fresh.sound})
     if name != "button":
-        return behaviour(name, obj["size"], text=text, kind=obj.get("prop_kind") or obj.get("kind"))
+        return behaviour(name, obj["size"], text=text, kind=obj.get("prop_kind") or obj.get("kind"),
+                         creature=((obj.get("asset") or {}).get("params") or {}).get("kind"))
 
     def away(other: dict[str, Any]) -> float:
         return math.dist(other["position"][::2], obj["position"][::2])
@@ -945,6 +964,10 @@ def new_object(
             obj["_wall"] = walls.look(command.wall.model_dump() if command.wall else None)
         elif kind == "bridge":
             obj["_bridge"] = bridges.look(command.bridge.model_dump() if command.bridge else None)
+        elif kind == "creature":
+            own = None if command.color == PLAIN_COLOR else command.color
+            obj["_creature"] = creatures.made(command.creature.model_dump(), own)
+            obj["category"] = "Creatures"
     elif kind == "tree":
         obj["species"] = command.species or (
             blueprint.vegetation.species if blueprint.vegetation.species != "mixed" else "pine"
@@ -962,6 +985,10 @@ def new_object(
             "seed": command.seed,
         }
     decorate_assets(blueprint, [obj])
+    if kind == "creature":
+        if command.glow:
+            _set_object_glow(obj, command.glow)
+        return obj
     own = {"wall": walls, "bridge": bridges}.get(kind) if command.color == PLAIN_COLOR else None
     _set_object_color(obj, own.KINDS[obj["asset"]["params"]["material"]][1] if own else command.color)
     if command.glow:
@@ -1017,6 +1044,9 @@ def _apply_update(
     is_bridge = (obj.get("asset") or {}).get("archetype") == "bridge"
     if "bridge" in changes and not is_bridge:
         raise SceneEditError("Only a bridge can be made of what bridges are made of.")
+    is_creature = (obj.get("asset") or {}).get("archetype") == "creature"
+    if "creature" in changes and not is_creature:
+        raise SceneEditError("Only a creature can get horns, wings, claws or another coat.")
     if "foliage" in changes and obj.get("kind") != "tree":
         raise SceneEditError("Foliage parameters can only be applied to vegetation.")
     previous_size = tuple(obj["size"])
@@ -1036,6 +1066,11 @@ def _apply_update(
             obj["color"], obj["accent"] = obj["person"]["jacket"], obj["person"]["trim"]
     elif "person" in changes:
         raise SceneEditError("Only people have clothes to change.")
+    elif is_creature and any(key in changes for key in ("size", "height", "footprint")):
+        # It grows as a whole, by the side that was pulled the furthest.
+        grown = max((new / old for new, old in zip(size, obj["size"], strict=True) if old > 0),
+                    key=lambda times: abs(math.log(max(1e-3, times))))
+        size = [round(each * grown, 3) for each in obj["size"]]
     size = tuple(size)
     _validate_bounds(blueprint, position, size)
     color = changes.get("color", obj.get("color"))
@@ -1051,7 +1086,7 @@ def _apply_update(
             obj[key] = list(changes[key]) if key == "position" else changes[key]
     size_change = any(key in changes for key in ("size", "height", "footprint"))
     if "glow" in changes and obj.get("prop_kind") not in GLOWING:
-        raise SceneEditError("Only a golem and a wraith glow inside.")
+        raise SceneEditError("Only a golem, a wraith and the eyes of a creature glow.")
     existing_parametric = obj.get("asset", {}).get("archetype") == "parametric_building"
     regenerate_parametric = obj.get("kind") == "building" and (
         custom_change or (existing_parametric and (size_change or "color" in changes))
@@ -1108,12 +1143,17 @@ def _apply_update(
             color = bridges.KINDS[obj["_bridge"]["material"]][1]
         decorate_assets(blueprint, [obj])
         _set_object_color(obj, color)
+    elif is_creature:
+        if "creature" in changes:
+            creatures.changed(obj["asset"], changes["creature"])
+            if "kind" in (changes["creature"] or {}) and not size_change:
+                obj["size"] = creatures.sized(changes["creature"]["kind"], obj["size"][1])
     elif size_change and not obj.get("library_asset_id") and obj.get("kind") != "person":
         decorate_assets(blueprint, [obj])
-    if not regenerate_parametric and ("color" in changes or size_change):
+    if not regenerate_parametric and ("color" in changes or size_change and not is_creature):
         _set_object_color(obj, color)
     # Another size makes its surfaces anew, and what somebody let it glow in stays.
-    if "glow" in changes or size_change and obj.get("prop_kind") in GLOWING:
+    if "glow" in changes or size_change and obj.get("prop_kind") in GLOWING and not is_creature:
         _set_object_glow(obj, changes.get("glow") or obj["accent"])
 
 

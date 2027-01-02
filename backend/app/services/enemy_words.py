@@ -56,7 +56,8 @@ _MOVES = (
 )
 _THROWS = r"(?:throw|hurl|toss|fling|lob|chuck)(?:s|es|ing)?"
 _SHOOTS = r"(?:cast|shoot|throw|hurl|launch|fire|send|spit|breath|rain|call|summon)(?:s|es|ing|e)?"
-_RUNS = r"(?:charg(?:e|es|ing)|ram(?:s|ming)?|runs?\s+(?:at|into|after)|rush(?:es|ing)?)"
+_RUNS = (r"(?:charg(?:e|es|ing)|ram(?:s|ming)?|runs?\s+(?:at|into|after)|rush(?:es|ing)?"
+         r"|(?:jump|leap|lunge|dive|swoop)(?:s|ing)?\s+(?:down\s+)?(?:at|on|onto|towards?)|pounc(?:e|es|ing)(?:\s+on)?)")
 _STRIKES = (r"(?:strik(?:e|es|ing)|bit(?:e|es|ing)|hit(?:s|ting)?|punch(?:es|ing)?|smash(?:es|ing)?|claw(?:s|ing)?"
             r"|slam(?:s|ming)?)")
 _THEM = r"(?:me|you|us|the\s+player|people)"
@@ -303,9 +304,9 @@ def _listed(words: list[str]) -> str:
 def foe_in_words(foe: dict[str, Any]) -> str:
     """What an enemy does, like "flies, throws stones and casts fire", with what hurts it more or less."""
     moves = {"float": "floats", "fly": "flies", "crawl": "crawls"}.get(foe.get("moves") or "", "walks")
-    does = {"strike": "strikes", "charge": "runs at you", "throw": "throws stones"}
+    does = {"strike": "strikes", "charge": "runs at you", "throw": "throws stones", "arrow": "shoots arrows"}
     attacks = foe.get("attacks") or [{"how": "strike"}]
-    said = [moves, *dict.fromkeys(does.get(each["how"], f"casts {each.get('element') or 'fire'}") for each in attacks)]
+    said = [moves, *dict.fromkeys(does.get(each.get("thrown") if each.get("thrown") == "arrow" else each["how"], f"casts {each.get('element') or 'fire'}") for each in attacks)]
     if not foe.get("notice", 22):
         said.append("can't see")
     if foe.get("hears"):

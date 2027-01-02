@@ -28,12 +28,19 @@ class Pile {
     lists.skinIndex.push(joint, 0, 0, 0); lists.skinWeight.push(1, 0, 0, 0);
   }
 
-  geometry(): THREE.BufferGeometry {
-    const geometry = new THREE.BufferGeometry();
-    for (const name of PARTS) geometry.setAttribute(name, name === "skinIndex" ? new THREE.Uint16BufferAttribute(this.lists[name], WIDE[name]) : new THREE.Float32BufferAttribute(this.lists[name], WIDE[name]));
-    geometry.setIndex(this.index);
-    return geometry;
+  get shape(): Raw {
+    const { lists } = this;
+    return { index: new Uint32Array(this.index), ...Object.fromEntries(PARTS.map((name) => [name, name === "skinIndex" ? new Uint16Array(lists[name]) : new Float32Array(lists[name])])) } as Raw;
   }
+}
+
+/** A mesh as plain numbers, so that another thread can make it. */
+export type Raw = Record<Exclude<(typeof PARTS)[number], "skinIndex">, Float32Array<ArrayBuffer>> & { skinIndex: Uint16Array<ArrayBuffer>; index: Uint32Array<ArrayBuffer> };
+
+export function opened(raw: Raw): THREE.BufferGeometry {
+  const geometry = new THREE.BufferGeometry();
+  for (const name of PARTS) geometry.setAttribute(name, new THREE.BufferAttribute(raw[name], WIDE[name]));
+  return geometry.setIndex(new THREE.BufferAttribute(raw.index, 1));
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -132,13 +139,17 @@ function spiked(body: Body, { chain, size, kind, color, tip, along }: Ridge, cla
 
 /** What a body is like, made once for all that are alike: for each material its meshes, from fine to coarse. */
 export interface Model { body: Body; parts: { kind: SkinKind; levels: THREE.BufferGeometry[] }[] }
+export interface Sculpted { body: Body; parts: { kind: SkinKind; levels: Raw[] }[] }
 
-export function modelled(body: Body, kind: SkinKind, paint?: Parameters<Clay["mesh"]>[3]): Model {
+export const modelled = (body: Body, kind: SkinKind, paint?: Parameters<Clay["mesh"]>[3]): Model => finished(sculpted(body, kind, paint));
+export const finished = ({ body, parts }: Sculpted): Model => ({ body, parts: parts.map(({ kind, levels }) => ({ kind, levels: levels.map(opened) })) });
+
+export function sculpted(body: Body, kind: SkinKind, paint?: Parameters<Clay["mesh"]>[3]): Sculpted {
   const plain = (lumps: Body["lumps"], hard: Hard[], sails: Sail[]): Body => ({ ...body, lumps, hard, eyes: [], sails, ridge: null });
   return { body, parts: [{ kind, levels: meshes(body, paint, true) }, ...(body.layers ?? []).map(({ kind: other, lumps, hard, sails }) => ({ kind: other, levels: meshes(plain(lumps, hard, sails), undefined, false) }))] };
 }
 
-function meshes(body: Body, paint: Parameters<Clay["mesh"]>[3], faced: boolean): THREE.BufferGeometry[] {
+function meshes(body: Body, paint: Parameters<Clay["mesh"]>[3], faced: boolean): Raw[] {
   const names = body.joints.map(({ name }) => name), clay = new Clay(body.lumps, names);
   const joint = (name: string, x: number) => { const one = names.indexOf(name); return one >= 0 ? one : Math.max(0, names.indexOf(`${name}${x < 0 ? "R" : "L"}`)); };
   const low: V3 = [Infinity, Infinity, Infinity], high: V3 = [-Infinity, -Infinity, -Infinity];
@@ -158,6 +169,6 @@ function meshes(body: Body, paint: Parameters<Clay["mesh"]>[3], faced: boolean):
     for (const each of hard) grow(pile, each, joint, sides, steps);
     for (const each of body.sails) stretch(pile, each, joint, steps + 3);
     for (const each of body.eyes) look(pile, each, joint, round);
-    return pile.geometry();
+    return pile.shape;
   });
 }

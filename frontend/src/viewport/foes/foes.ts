@@ -4,13 +4,17 @@ import { madeOf, type Foe } from "../../engine/foes";
 import type { Fight } from "../../engine/fight";
 import { openModel } from "../models/library";
 import type { Bodies } from "../magic/magic";
+import { resolveAsset } from "../assets";
+import { Creature } from "../creatures/creature";
+import { coatsOf, creatureModel } from "../creatures/den";
+import { creatureKey } from "../creatures/recipe";
 import { Golem } from "./golem";
 import { Stones } from "./stones";
 import { Wraith } from "./wraith";
 
 /** The enemies of a world while it's played. */
 export class Foes extends THREE.Group implements Bodies {
-  private golems = new Map<Foe, Golem | Wraith>();
+  private golems = new Map<Foe, Golem | Wraith | Creature>();
   private gone = false;
   private stones = new Stones();
   /** Settles once their models are here, or couldn't come. */
@@ -23,14 +27,21 @@ export class Foes extends THREE.Group implements Bodies {
     for (const { foe } of fight.foes) if (madeOf(foe.home) === "wraith") this.bring(new Wraith(foe));
     // Other enemies are drawn where their kind is: things with the rest of what moves, and people with the people.
     const golems = fight.foes.filter(({ foe }) => madeOf(foe.home) === "golem");
-    this.ready = !golems.length ? Promise.resolve() : openModel("props", "stone_golem").then((model) => {
-      if (this.gone) return;
-      for (const { foe } of golems) this.bring(new Golem(model, foe));
+    const comes = (bodies: Promise<(Golem | Creature)[]>) => bodies.then((all) => {
+      if (this.gone) return all.forEach((body) => body.dispose());
+      for (const body of all) this.bring(body);
       this.update(0, new THREE.Vector3());
     }).catch((reason) => trouble(`The enemies can't be shown: ${reason instanceof Error ? reason.message : String(reason)}`));
+    this.ready = Promise.all([
+      golems.length ? comes(openModel("props", "stone_golem").then((model) => golems.map(({ foe }) => new Golem(model, foe)))) : undefined,
+      ...fight.foes.filter(({ foe }) => madeOf(foe.home) === "creature").map(({ foe }) => {
+        const key = creatureKey(resolveAsset(foe.home));
+        return comes(creatureModel(key).then((model) => [new Creature(model, coatsOf(key, model), foe)]));
+      }),
+    ]).then(() => undefined);
   }
 
-  private bring(body: Golem | Wraith) {
+  private bring(body: Golem | Wraith | Creature) {
     this.golems.set(body.foe, body);
     this.add(...body.all);
   }

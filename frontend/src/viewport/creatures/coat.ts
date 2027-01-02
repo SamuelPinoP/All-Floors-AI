@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { feels } from "../foes/skin";
 
 /** What a creature is covered in. */
-export const SKINS = ["fur", "hide", "scales", "bone", "shell", "metal", "bark", "jelly"] as const;
+export const SKINS = ["fur", "hide", "scales", "bone", "shell", "metal", "bark", "jelly", "stone"] as const;
 export type SkinKind = (typeof SKINS)[number];
 
 const NOISE = /* glsl */ `
@@ -30,6 +30,7 @@ const VERTEX_HEAD = `
   attribute vec4 coatColor, coat;
   attribute vec3 way, eyeAt;
   attribute float coatGlow;
+  uniform float unit;
   varying vec4 vCoatColor, vCoat;
   varying vec3 vWay, vEyeAt, vRest, vRestUp;
   varying float vCoatGlow;
@@ -104,6 +105,12 @@ const SURFACE: Record<SkinKind, string> = {
     coatTall = vCoat.z * grain * (0.55 * smoothstep(0.0, 0.4, ridge) + 0.05 * grainy);
     coatBase *= (1.0 - 0.72 * gap * clamp(vCoat.z, 0.0, 1.0)) * (0.70 + 0.5 * grainy);
     coatBase = mix(coatBase, vec3(0.060, 0.105, 0.022) * (0.6 + 0.9 * grainy), moss * 0.85);`,
+  stone: `
+    float broad = coatRough(vRest * 6.0), grainy = coatRough(vRest * 90.0), chips = coatRough(vRest * 24.0 + 2.0), vein = abs(coatRough(vRest * vec3(9.0, 7.0, 9.0) + 11.0) * 2.0 - 1.0);
+    float split = 1.0 - smoothstep(0.0, 0.035, vein), lichen = smoothstep(0.60, 0.70, coatRough(vRest * 11.0 + 31.0) + 0.14 * vRestUp.y) * smoothstep(0.45, 0.60, grainy);
+    coatTall = vCoat.z * (0.0032 * chips + 0.0010 * grainy - 0.0040 * split);
+    coatBase *= (0.62 + 0.42 * broad + 0.24 * grainy) * (1.0 - 0.55 * split);
+    coatBase = mix(coatBase, vec3(0.30, 0.31, 0.16), 0.55 * lichen);`,
   jelly: `
     float cloud = coatRough(vRest * 7.0 + vec3(0.0, -0.1, 0.0)), lump = coatNoise(vRest * 26.0);
     vec3 bubble = coatCells(vRest * 15.0);
@@ -119,24 +126,25 @@ const SURFACE: Record<SkinKind, string> = {
 export interface Coat { base: THREE.MeshStandardMaterial; shells: THREE.MeshStandardMaterial | null; look: ReturnType<typeof feels>; eyes: { value: THREE.Vector4 }; sway: { value: THREE.Vector3 } }
 
 /** The skin of one creature: what lies on its body, and for hair the strands over it. */
-export function coatOf(kind: SkinKind, { grain, iris, glow, orbs = false, slit, strand = 0.0042 }: { grain: number; iris: THREE.Color; glow: THREE.Color | null; orbs?: boolean; slit: boolean; strand?: number }): Coat {
+export function coatOf(kind: SkinKind, { grain, iris, glow, orbs = false, slit, strand = 0.0042, unit = 1 }: { grain: number; iris: THREE.Color; glow: THREE.Color | null; orbs?: boolean; slit: boolean; strand?: number; /** How many metres one unit of the mesh is, next to the size it was modelled in. */ unit?: number }): Coat {
   const look = feels(new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 })), frozen = look.material.onBeforeCompile, sway = { value: new THREE.Vector3() };
   const eyes = { value: glow ? new THREE.Vector4(glow.r, glow.g, glow.b, orbs ? 2 : 1) : new THREE.Vector4() };
-  const own = { iris: { value: iris }, eyeLight: eyes, pupil: { value: slit ? 1 : 0 }, grain: { value: grain }, strand: { value: strand }, sway };
+  const own = { iris: { value: iris }, eyeLight: eyes, pupil: { value: slit ? 1 : 0 }, grain: { value: grain }, strand: { value: strand }, sway, unit: { value: unit } };
   const dress = (material: THREE.MeshStandardMaterial, hair: boolean) => {
     material.onBeforeCompile = (shader, renderer) => {
       Object.assign(shader.uniforms, own, { shells: { value: 1 } });
       shader.defines = { ...shader.defines, ...(hair ? { SHELLS: "", SHELL_COUNT } : {}) };
       frozen.call(material, shader, renderer);
       shader.vertexShader = VERTEX_HEAD + shader.vertexShader
-        .replace("#include <skinnormal_vertex>", "#include <skinnormal_vertex>\n  vWay = way;\n  #ifdef USE_SKINNING\n    vWay = (skinMatrix * vec4(way, 0.0)).xyz;\n  #endif\n  vWay = normalize(normalMatrix * vWay);")
+        .replace("#include <skinnormal_vertex>", "#include <skinnormal_vertex>\n  vWay = way;\n  #ifdef USE_SKINNING\n    vWay = (skinMatrix * vec4(way, 0.0)).xyz;\n  #endif\n  #ifdef USE_INSTANCING\n    vWay = mat3(instanceMatrix) * vWay;\n  #endif\n  vWay = normalize(normalMatrix * vWay);")
         .replace("#include <begin_vertex>", `#include <begin_vertex>
-          vCoatColor = coatColor; vCoat = coat; vEyeAt = eyeAt; vRest = position; vRestUp = normal; vCoatGlow = coatGlow;
+          vCoatColor = coatColor; vCoat = coat; vEyeAt = eyeAt; vRest = position * unit; vRestUp = normal; vCoatGlow = coatGlow;
           #ifdef SHELLS
-            vShell = (float(gl_InstanceID) + 1.0) / float(SHELL_COUNT);
+            // Of many copies, each is drawn so many times over itself.
+            vShell = (float(gl_InstanceID % SHELL_COUNT) + 1.0) / float(SHELL_COUNT);
             // Hair stands up at its root and lies down towards its tip, and hangs a little.
             float bends = vShell * vShell;
-            transformed += coat.x * (normal * (vShell * 0.72 - bends * 0.22) + way * (vShell * 0.28 + bends * 0.62) + (vec3(0.0, -0.16, 0.0) + sway) * bends);
+            transformed += coat.x / unit * (normal * (vShell * 0.72 - bends * 0.22) + way * (vShell * 0.28 + bends * 0.62) + (vec3(0.0, -0.16, 0.0) + sway) * bends);
           #endif`);
       shader.fragmentShader = FRAGMENT_HEAD + shader.fragmentShader
         .replace("#include <color_fragment>", `

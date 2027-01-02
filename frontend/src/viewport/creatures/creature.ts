@@ -47,8 +47,9 @@ export class Creature {
   /** What came down in this frame. */
   thuds: Thud[] = [];
 
-  /** `coats` holds one for each of the model's materials. */
-  constructor(private model: Model, private coats: readonly Coat[], readonly foe: Foe) {
+  /** `coats` holds one for each of the model's materials. `still` is the moment that one is caught in which never moves. */
+  constructor(private model: Model, private coats: readonly Coat[], readonly foe: Foe, still?: number) {
+    if (still !== undefined) { this.time = still; this.phase = 0.1; this.falls = 1; }
     const { joints, tall } = model.body;
     this.rest = placed(model.body);
     this.scale = foe.tall / tall;
@@ -504,10 +505,15 @@ export class Creature {
     group.updateMatrixWorld(true);
   }
 
-  dispose() {
+  /** Gives back what is its own. The model and its coats stay. */
+  leave() {
     this.group.removeFromParent();
     for (const { mesh } of this.meshes) mesh.removeFromParent();
-    for (const { base, shells } of this.coats) { base.dispose(); shells?.dispose(); }
     this.skeleton.dispose();
+  }
+
+  dispose() {
+    this.leave();
+    for (const { base, shells } of this.coats) { base.dispose(); shells?.dispose(); }
   }
 }

@@ -8,6 +8,8 @@ import catalog from "../models/catalog.json";
 import { Copies, type Copy } from "../models/copies";
 import { openModel, type Model } from "../models/library";
 import { lighten } from "../models/lighterCopies";
+import { standing } from "../creatures/den";
+import { creatureKey } from "../creatures/recipe";
 import { isTree, swaying } from "../ownTrees";
 import type { Quality } from "../quality";
 import type { Wind } from "../wind";
@@ -16,14 +18,16 @@ import type { Clutter } from "./clutter";
 
 /** Every finished model that stands in a street or a yard. */
 export const PROPS = { ...catalog.props, ...catalog.cars };
-export type PropModel = keyof typeof PROPS | `own/${string}`;
+export type PropModel = keyof typeof PROPS | `own/${string}` | `creature/${string}`;
 
 export const isCar = (name: string): name is keyof typeof catalog.cars => name in catalog.cars;
 /** A model that somebody brought. It fills a box of one metre, whatever its size was. */
 export const isOwn = (name: string): name is `own/${string}` => name.startsWith("own/");
-/** Where a model's file is. */
+/** A creature that the studio models from its recipe. Its name is that recipe, and it is a metre tall. */
+export const isCreature = (name: string): name is `creature/${string}` => name.startsWith("creature/");
+/** Where a model's file is. A creature has none. */
 export const propFile = (name: string) => isOwn(name) ? `${name}.glb` : `${isCar(name) ? "cars" : "props"}/${name}.glb`;
-const sizeOf = (name: PropModel): number[] => isOwn(name) ? [1, 1, 1] : PROPS[name].size;
+const sizeOf = (name: PropModel): number[] => isOwn(name) || isCreature(name) ? [1, 1, 1] : PROPS[name].size;
 
 /** How many times its own size away a thing changes to a lighter copy, and where it is too small to see. */
 const REACH = [6, 22, 220];
@@ -43,6 +47,7 @@ const KINDS: Record<string, PropModel> = { bench: "bench", crate: "crate", dumps
 export function propModel(object: SceneObject, old: boolean): PropModel | null {
   const { archetype, params } = resolveAsset(object);
   if (archetype === "own_model") return `own/${String(params.model)}`;
+  if (archetype === "creature") return `creature/${creatureKey(resolveAsset(object))}`;
   // Something with a surface of its own is wrapped in that instead.
   if (object.material) return null;
   if (archetype === "vehicle") return carModel(Math.trunc(Number(params.seed) || 1) + 1, params.type === "van");
@@ -58,7 +63,7 @@ export function carModel(seed: number, van: boolean): PropModel {
 /** How a model is stretched to an object's size. */
 export function propScale(name: PropModel, [w, h, d]: [number, number, number]): THREE.Vector3 {
   const [mw, mh, md] = MADE_FOR[name] ?? sizeOf(name);
-  return name.startsWith("streetlight") ? new THREE.Vector3().setScalar(h / mh) : new THREE.Vector3(w / mw, h / mh, d / md);
+  return name.startsWith("streetlight") || isCreature(name) ? new THREE.Vector3().setScalar(h / mh) : new THREE.Vector3(w / mw, h / mh, d / md);
 }
 
 const DUMPSTER = new THREE.Color("#2f5d46"), PETALS = new THREE.Color("#ff6a88");
@@ -184,7 +189,7 @@ export class Props extends THREE.Group {
   private async fetch(name: PropModel) {
     this.asked.add(name);
     try {
-      const own = isOwn(name), model = await (own ? openModel("own", name.slice(4)) : openModel(isCar(name) ? "cars" : "props", name)), before = model.levels.length;
+      const own = isOwn(name), model = await (isCreature(name) ? standing(name.slice("creature/".length)) : own ? openModel("own", name.slice(4)) : openModel(isCar(name) ? "cars" : "props", name)), before = model.levels.length;
       if (this.gone) return;
       this.draw(name, model);
       if (own) this.lighter = Promise.all([this.lighter, lighten(model).then(() => {
@@ -205,7 +210,7 @@ export class Props extends THREE.Group {
     old?.forEach((copies) => copies.dispose());
     const all = [model, ...model.also ?? []].map((part, i) => {
       const tree = old ? { material: old[i].material, shadow: old[i].meshes[0].customDepthMaterial } : grows ? swaying(part, this.wind!) : null;
-      const made = new Copies(part, tree?.material ?? (car || own ? carMaterial(part.material, this.quality.level === "high" || this.quality.level === "ultra") : propMaterial(part.material)), car ? CAR_REACH : REACH, this.plain ? 1 : 0);
+      const made = new Copies(part, tree?.material ?? (isCreature(name) ? part.material : car || own ? carMaterial(part.material, this.quality.level === "high" || this.quality.level === "ultra") : propMaterial(part.material)), car ? CAR_REACH : REACH, this.plain ? 1 : 0);
       if (tree) for (const mesh of made.meshes) mesh.customDepthMaterial = tree.shadow;
       return made;
     });
@@ -270,11 +275,11 @@ export class Props extends THREE.Group {
   alone(object: SceneObject, old: boolean, level = 0): THREE.Mesh[] | null {
     const name = this.modelOf(object, old), model = name && this.open.get(name)?.[0].model;
     if (!name || !model) return null;
-    return [model, ...model.also ?? []].flatMap((part, i) => {
+    return [model, ...(model.also ?? []).filter(({ layers }) => !layers)].flatMap((part, i) => {
       const geometry = coloured(part, i ? undefined : tintOf(object, name), level);
       if (!geometry.index?.count) return [];
       const mesh = new THREE.Mesh(geometry, painted(part.material));
-      mesh.name = `SM_${name}`;
+      mesh.name = `SM_${isCreature(name) ? "creature" : name}`;
       mesh.scale.copy(propScale(name, object.size));
       mesh.castShadow = !part.material.transparent;
       mesh.receiveShadow = true;

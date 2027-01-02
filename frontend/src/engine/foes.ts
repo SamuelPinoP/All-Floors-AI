@@ -27,7 +27,7 @@ export const THROUGH = { weak: 2, tough: 0.35 };
 const HIGH = { walk: 0, crawl: 0, float: 0.35, fly: 3.1 } as const;
 
 /** Enemies with a body of their own (`viewport/foes`). Everything else is moved as one piece, and people by their bones. */
-export const MADE = ["golem", "wraith"];
+export const MADE = ["golem", "wraith", "creature"];
 /** Which of those bodies an enemy has. One whose model somebody changed or brought along has none, and moves as one piece. */
 export const madeOf = ({ prop_kind, asset }: Pick<SceneObject, "prop_kind" | "asset">) => (asset?.archetype === "own_model" ? undefined : MADE.find((kind) => kind === prop_kind));
 

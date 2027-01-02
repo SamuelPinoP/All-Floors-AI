@@ -125,6 +125,8 @@ export interface BeastPlan extends Coloured {
   /** How much more hair its neck has. */
   mane: number;
   paws: number;
+  /** How deep its chest and belly are. A crocodile's are flat. */
+  deep?: number;
   /** Whether it has front legs. */
   fores: boolean;
   horns: { kind: HornKind; size: number };
@@ -186,11 +188,11 @@ export const HEADS: Record<string, HeadShape> = {
 
 /** A body on four legs: a wolf, a bear, a boar, a big cat, and everything between. */
 export function beast(plan: BeastPlan): Body {
-  const { mass: m, legs, trunk, face, colors, hair } = plan, H = 0.47 * legs, wide = 0.62 + 0.38 * m;
+  const { mass: m, legs, trunk, face, colors, hair, deep = 1 } = plan, H = 0.47 * legs, wide = 0.62 + 0.38 * m;
   const joints: Joint[] = [], lumps: Lump[] = [], hard: Hard[] = [], eyes: Eye[] = [];
   const ahead = (trunk - 1) * 0.26, behind = -(trunk - 1) * 0.40;
   /** From a place on the wolf to the same place on this one. */
-  const at = ([x, y, z]: V3): V3 => [x * wide, y < 0.47 ? y * H / 0.47 : y - 0.47 + H, z + (z > 0 ? Math.min(1, z / 0.22) * ahead : Math.min(1, -z / 0.36) * behind)];
+  const at = ([x, y, z]: V3): V3 => [x * wide, y < 0.47 ? y * H / 0.47 : (y - 0.47) * deep + H, z + (z > 0 ? Math.min(1, z / 0.22) * ahead : Math.min(1, -z / 0.36) * behind)];
   const skin = (color: V3, more: Partial<Skin> = {}): Skin => ({ color, hair, rough: plan.rough, relief: plan.relief, grain: plan.grain, glow: 0, mark: 1, ...more });
   const add = (bone: string, a: V3, b: V3, ra: number, rb: number, more: { soft?: number; wide?: number; cut?: boolean; skin?: Skin; way?: V3 } = {}) => {
     lumps.push({ bone, a, b, ra, rb, soft: more.soft ?? 0.05, wide: more.wide ?? 1, cut: more.cut ?? false, skin: more.skin ?? skin(colors.body), way: more.way ?? [b[0] - a[0], b[1] - a[1], b[2] - a[2]] });
@@ -200,7 +202,7 @@ export function beast(plan: BeastPlan): Body {
     for (const [side, sign] of [["L", 1], ["R", -1]] as const) joints.push({ name: name + side, parent: sided ? parent + side : parent, at: [place[0] * sign, place[1], place[2]] });
     return place;
   };
-  const body = (bone: string, a: V3, b: V3, ra: number, rb: number, more: Parameters<typeof add>[5] = {}) => add(bone, at(a), at(b), ra * m ** 0.6, rb * m ** 0.6, { way: [0, -0.35, -1], ...more });
+  const body = (bone: string, a: V3, b: V3, ra: number, rb: number, more: Parameters<typeof add>[5] = {}) => add(bone, at(a), at(b), ra * m ** 0.6 * deep, rb * m ** 0.6 * deep, { way: [0, -0.35, -1], ...more, wide: (more.wide ?? 1) / deep });
 
   // The spine.
   joint("hips", null, at([0, 0.72, -0.36]));
@@ -296,12 +298,20 @@ export function beast(plan: BeastPlan): Body {
   }
   const nape = points[bones_], neck: string[] = [];
   for (let i = 0; i < bones_; i++) { const name = `neck${i}`; joint(name, i ? neck[i - 1] : "chest", points[i]); neck.push(name); }
-  const ruff = skin(colors.body, { hair: hair * (1 + plan.mane) }), fall: V3 = [0, -0.8, -0.8], S = plan.head, slim = Math.max(1, plan.neck) ** 0.5, thick_ = (t: number) => ((0.130 - 0.022 * Math.min(1, t * 2)) * (1 - t) + 0.080 * (0.5 * m ** 0.5 + 0.5 * S) / m ** 0.5 * t) * m ** 0.5 / (1 + (slim - 1) * t);
+  const ruff = skin(colors.body, { hair: hair * (1 + plan.mane) }), fall: V3 = [0, -0.8, -0.8], S = plan.head, slim = Math.max(1, plan.neck) ** 0.5, thick_ = (t: number) => ((0.130 - 0.022 * Math.min(1, t * 2)) * (1 - t) + 0.080 * (0.5 * m ** 0.5 + 0.5 * S) / m ** 0.5 * t) * m ** 0.5 * (deep + (1 - deep) * t) / (1 + (slim - 1) * t);
   const under = (at_: V3, by: number): V3 => [at_[0], at_[1] - by, at_[2] + by * 0.4];
-  add("chest", at([0, 0.69, 0.28]), under(points[1], 0.045 / slim), 0.145 * m ** 0.5, 0.122 * m ** 0.5 / slim, { wide: 0.80, soft: 0.07, skin: ruff, way: fall });
+  add("chest", at([0, 0.69, 0.28]), under(points[1], 0.045 / slim), 0.145 * m ** 0.5 * deep, 0.122 * m ** 0.5 * deep / slim, { wide: 0.80 / deep, soft: 0.07, skin: ruff, way: fall });
   for (let i = 0; i < bones_; i++) add(neck[i], i ? under(points[i], 0.02 / slim) : [0, root[1] - 0.03, root[2] + 0.03], under(points[i + 1], i === bones_ - 1 ? 0.012 : 0.02 / slim), thick_(i / bones_), thick_((i + 1) / bones_), { wide: 0.83, soft: 0.07 / slim, skin: ruff, way: fall });
   add(neck[bones_ - 1], under(points[bones_ - 1], 0.085 / slim), under(nape, 0.060), 0.062 / slim, 0.050, { wide: 0.95, soft: 0.06 / slim, skin: { ...pale, hair: hair * (1 + plan.mane * 0.8) }, way: [0, -1, -0.5] });
 
+  // A lion's mane: long dark hair all around its head, its neck and its chest.
+  if (plan.mane > 2) {
+    const long = { hair: Math.min(0.085, hair * plan.mane) }, dusk = skin(mixed(colors.body, colors.dark, 0.72), long), gold = skin(mixed(colors.body, colors.dark, 0.35), long), k = m ** 0.5;
+    add("chest", at([0, 0.70, 0.22]), under(points[1], 0.03), 0.178 * k, 0.168 * k, { wide: 0.86, soft: 0.06, skin: dusk, way: [0, -0.9, -0.5] });
+    add("chest", at([0, 0.58, 0.30]), under(points[1], 0.11), 0.120 * k, 0.130 * k, { wide: 0.9, soft: 0.06, skin: dusk, way: [0, -1, -0.15] });
+    add(neck[bones_ - 1], under(points[bones_ - 1], 0.0), [0, nape[1] - 0.010, nape[2] - 0.035], 0.160 * k, 0.128 * S, { wide: 0.98, soft: 0.05, skin: dusk, way: [0, -0.8, -0.7] });
+    add("head", [0, nape[1] + 0.050 * S, nape[2] - 0.030 * S], [0, nape[1] - 0.045 * S, nape[2] - 0.010 * S], 0.094 * S, 0.112 * S, { wide: 1.14, soft: 0.04, skin: gold, way: [0, -0.3, -1] });
+  }
   const head = headOn(plan, face, nape, neck[bones_ - 1], { add, joint, skin, hard, eyes, S });
   const sails: Sail[] = [];
   let tips: V3[] | undefined;
@@ -366,7 +376,7 @@ export function crowned({ horns: { kind, size }, colors }: Pick<Headed, "horns" 
   if (kind === "short") grown([h(0, -0.014, 0), h(0.010, 0.030, 0.004), h(0.014, 0.062, 0.022)], 0.0125, 3);
   else if (kind === "curved") grown([h(0, -0.016, -0.004), h(0.060, 0.010, 0.006), h(0.105, 0.058, 0.030), h(0.098, 0.130, 0.062)], 0.0175, 5);
   else if (kind === "long") grown([h(0, -0.018, -0.012), h(0.014, 0.040, -0.060), h(0.034, 0.072, -0.145), h(0.052, 0.124, -0.240)], 0.0175, 9);
-  else if (kind === "ram") grown(Array.from({ length: 13 }, (_, i): V3 => { const t = i / 12, turn = 1.9 - t * 7.2, r = 0.072 * (1 - 0.52 * t); return h(0.012 + 0.066 * t + 0.01 * Math.sin(turn), -0.030 + Math.sin(turn) * r, -0.030 + Math.cos(turn) * -r); }), 0.0215, 15);
+  else if (kind === "ram") grown(Array.from({ length: 13 }, (_, i): V3 => { const t = i / 12, turn = 1.9 - t * 7.2, r = 0.072 * (1 - 0.52 * t); return h(0.010 + 0.088 * Math.sqrt(t) + 0.01 * Math.sin(turn), -0.030 + Math.sin(turn) * r, -0.030 + Math.cos(turn) * -r); }), 0.0215, 15);
   else if (kind === "antlers") {
     const beam = [h(0, -0.014, -0.004), h(0.050, 0.070, -0.046), h(0.112, 0.155, -0.040), h(0.128, 0.260, 0.018), h(0.100, 0.335, 0.062)];
     grown(beam, 0.0115);

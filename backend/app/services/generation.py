@@ -1081,6 +1081,14 @@ class GenerationService:
                     [], duration_ms=int((time.perf_counter() - started) * 1000),
                     reason="A sentence about an enemy, which needs no local AI."), "rules")
 
+            # What has no body yet says so, with ways to get one, before an AI makes something else of it.
+            if foe is None and not at_once and (none := await asyncio.to_thread(enemy_designs.missing, message)):
+                engine = self._chat_fallback_engine(
+                    [], duration_ms=int((time.perf_counter() - started) * 1000),
+                    reason="A creature without a body yet, which needs no local AI.")
+                return await self._record_chat(project_id, message, self._chat_edit_result(
+                    {"project": project, "changes": []}, engine, project, nobody_like(*none)))
+
             # So are sentences about spells: twenty shards on Q are twenty shards on Q.
             spell = await asyncio.to_thread(spell_chat.read, message, project)
             if spell is not None and spell.new and not at_once:
@@ -1467,10 +1475,11 @@ class GenerationService:
                 await asyncio.to_thread(bridge_chat.place, project, recipe, near, None, near, turn_to)
                 made = bridge_chat.laid(made, recipe.lies or {})
             command = AddObject.model_validate(made)
+            several = [command] * (1 if standing else design.get("count") or 1)
         except (KeyError, ValidationError) as exc:
             raise designs.NoDesign("This design can't be read.") from exc
         gone = [{"type": "delete_objects", "object_ids": [standing["id"]]}] if standing else []
-        batch = SceneEditBatch.model_validate({"commands": [*gone, command]})
+        batch = SceneEditBatch.model_validate({"commands": [*gone, *several]})
         # One that takes another's place knows where it stands.
         spot = at or (tuple(kept["at"]) if kept.get("at") else None)
         if spot and not at and kept.get("turn") is not None:
@@ -1482,6 +1491,8 @@ class GenerationService:
         applied = await self._apply_edits_unlocked(project["id"], batch, turn["message"], asked)
         said = f" {kept['where']}" if kept.get("where") and not at else ""
         reply = f"{design['name']} stands{' there now' if standing else said or ' in the world'}."
+        if len(several) > 1:
+            reply = f"{len(several)} of them stand{said or ' in the world'}: {design['name'].lower()}."
         result = self._chat_edit_result(applied, EngineInfo.model_validate(turn["engine"]), project, reply)
         added = [change["object_id"] for change in applied["changes"] if change["type"] == "add_object"]
         return result, {"designs": kept | {"picked": [design["id"]], "placed": added[-1]}}
