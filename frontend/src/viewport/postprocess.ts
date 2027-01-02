@@ -190,6 +190,12 @@ class LensPass extends Pass {
 export const wholePixels = (width: number, height: number, pixelRatio: number): [number, number] =>
   [Math.max(1, Math.floor(width * pixelRatio)), Math.max(1, Math.floor(height * pixelRatio))];
 
+/**
+ * How much of the glow around bright things is added, by day and at night. Until three.js 0.188 its blur lost six tenths of
+ * the light, and what was left was weakened by its own brightness. Now all of it arrives, which hid the sky around a low sun.
+ */
+export const glowAt = (night: number) => 1.23 * (0.14 + night * 0.18) ** 2;
+
 /** The finishing steps after the scene is drawn: contact shading, light and mist in the air, glow around bright things, and film-like colour. */
 export class Finish {
   private composer: EffectComposer;
@@ -252,7 +258,7 @@ export class Finish {
   }
 
   render(night: number) {
-    this.bloom.strength = 0.14 + night * 0.18;
+    this.bloom.strength = glowAt(night);
     this.bloom.threshold = 1.05 - night * 0.2;
     // Every step covers the whole picture. Clearing first would wipe the depth that later steps still read.
     const { autoClear } = this.renderer;
