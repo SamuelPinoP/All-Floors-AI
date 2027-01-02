@@ -4,7 +4,7 @@ import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
 import { legs } from "../../lib/people";
 import type { SceneObject } from "../../types";
-import type { Ground, Spot } from "./ground";
+import type { Ground } from "./ground";
 
 const COLOR = 0xe9b76b;
 
