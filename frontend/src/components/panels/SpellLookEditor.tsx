@@ -12,6 +12,7 @@ const HAS: Record<Element, readonly Share[]> = {
   stone: ["size", "speed", "trail", "loud", "pitch"],
   ghost: ["bright", "light", "loud", "pitch"],
   dark: ["loud", "pitch"],
+  mist: ["loud", "pitch"],
   thing: ["speed", "loud", "pitch"],
 };
 /** `SpellLook` in `backend/app/services/spells.py` has the same limits. */

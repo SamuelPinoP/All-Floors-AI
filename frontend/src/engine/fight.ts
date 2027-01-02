@@ -1,5 +1,5 @@
 import type { GameWorld, Live, PlayerState } from "./gameWorld";
-import { fallen, stands, within, type Field } from "./fields";
+import { bars, fallen, hides, placed, solid, stands, tread, within, type Field } from "./fields";
 import { AFAR, Ally, bodyOf, COMES, GETS_UP, GOES, MINDS, SEES, STRAYS } from "./allies";
 import type { FoeAttack } from "./parts";
 import { ATTACKS, FROM, RESTS, Foe } from "./foes";
@@ -58,6 +58,8 @@ export type Happening =
   | { what: "notices" | "swings" | "slams" | "freezes" | "thaws" | "burns" | "stuns" | "blinds" | "sees" | "falls"; foe: Foe }
   | { what: "strikes" | "hits" | "sinks" | "rises"; ally: Ally }
   | { what: "opens" | "closes"; field: Field }
+  /** Lightning in a field strikes somebody who stands in it. */
+  | { what: "zaps"; field: Field; foe: Foe }
   | { what: "flies" | "crashes"; stone: Stone }
   /** An effect that came to somebody, or to the player where that is null. `way` is where a push or a pull goes. */
   | { what: "touches"; effect: Effect["what"]; who: Foe | Ally | null; way: V3 }
@@ -87,6 +89,8 @@ const acts = ({ element, thing }: Spell) => (thing ? actsAs(thing) : element);
 const SEES_AFTER = 0.6;
 /** Seconds a beaten enemy lies about before it's gone. */
 export const LIES = 7;
+/** Seconds from one beat of a field of lightning to the next. */
+export const ZAPS = 0.55;
 /** Seconds without a hit before the player gets better, and how much a second. */
 const RECOVERS = 5, HEALS = 12;
 /** Seconds an enemy that can't see goes on to where it last heard somebody. */
@@ -178,17 +182,19 @@ export class Fight {
     if (this.player.calm > RECOVERS) this.player.health = Math.min(this.player.full, this.player.health + HEALS * dt);
   }
 
-  /** Dark glass stands for a while, and whoever is an enemy can't see in it. */
+  /** Fields stand for a while. Whoever is an enemy can't see in dark glass and mist, and the others do what they're made of. */
   private darken(dt: number) {
     for (let i = this.fields.length - 1; i >= 0; i--) {
       const field = this.fields[i], stood = stands(field);
       field.age += dt;
+      if (field.trail && fallen(field) === 0) tread(field, this.at);
       if (!stood && stands(field)) this.happened.push({ what: "opens", field });
       if (stood && !stands(field)) this.happened.push({ what: "closes", field });
-      if (fallen(field) >= 1) this.fields.splice(i, 1);
+      if (fallen(field) >= 1) { this.fields.splice(i, 1); this.filled.delete(field.id); }
     }
     for (const field of this.fields) {
-      if (!field.does || !stands(field)) continue;
+      if (!stands(field)) continue;
+      if (!field.does) { this.soak(field, dt); continue; }
       for (const effect of field.does) {
         if (effect.whom === "enemies" || effect.whom === "everyone") for (const { live, foe } of this.foes) if (live.shown && !foe.beaten && within(field, foe.x, foe.z)) this.affect(foe, effect, dt, [field.ahead.x, 0, field.ahead.z], null);
         if (effect.whom === "allies" || effect.whom === "everyone") for (const ally of this.allies) if (!ally.beaten && within(field, ally.x, ally.z)) this.affectAlly(ally, effect, dt, field.ahead.x, field.ahead.z);
@@ -198,11 +204,35 @@ export class Fight {
     for (const { live, foe } of this.foes) {
       if (!live.shown || foe.beaten) continue;
       const before = foe.blind;
-      foe.blind = this.fields.some((field) => (field.does ? field.does.some(({ what, whom }) => what === "blind" && whom !== "you" && whom !== "allies") : field.shape.blinds) && within(field, foe.x, foe.z)) ? SEES_AFTER : Math.max(0, before - dt);
+      foe.blind = this.fields.some((field) => (field.does ? field.does.some(({ what, whom }) => what === "blind" && whom !== "you" && whom !== "allies") : field.shape.blinds && hides(field)) && within(field, foe.x, foe.z)) ? SEES_AFTER : Math.max(0, before - dt);
       if (foe.blind && !before) this.happened.push({ what: "blinds", foe });
       if (before && !foe.blind) this.happened.push({ what: "sees", foe });
     }
   }
+
+  /** What a field does by itself to the enemies in it: ice bites and freezes them slowly, fire burns, and lightning strikes one after the other. */
+  private soak(field: Field, dt: number) {
+    const { of, id } = field, cast = this.filled.get(id);
+    if (!cast || !of || hides(field)) return;
+    const beat = of === "lightning" && Math.floor(field.age / ZAPS) !== Math.floor((field.age - dt) / ZAPS);
+    for (const { live, foe } of this.foes) {
+      if (!live.shown || foe.beaten || !within(field, foe.x, foe.z)) continue;
+      const through = foe.through(of), much = cast.spell.damage * through;
+      if (of === "lightning") {
+        // Each in its own beat, so a crowd isn't struck like one.
+        if (!beat || chance(id + Math.floor(field.age / ZAPS), foe.x + foe.z) < 0.25) continue;
+        this.hurt(foe, much * ZAPS * 4 / 3, [0, -1, 0], 1.2);
+        this.affect(foe, { what: "stop", whom: "enemies", much: 0, lasts: 0.35 * through }, 1, [0, -1, 0], cast.spell);
+        this.happened.push({ what: "zaps", field, foe });
+        continue;
+      }
+      this.hurt(foe, much * dt, [0, 0, 0], 0);
+      if (of === "ice") { foe.chill = Math.min(1, foe.chill + dt * 0.42 * through); foe.iced = cast.spell; foe.burning = 0; }
+      else if (of === "fire") { foe.frozen = Math.min(foe.frozen, 1e-6); foe.chill = 0; this.affect(foe, { what: "burn", whom: "enemies", much: Math.max(1, much * 0.35), lasts: BURNS }, dt, [0, 1, 0], cast.spell); }
+    }
+  }
+  /** What the fields that stand were cast as. */
+  private filled = new Map<number, Cast>();
 
   // ------------------------------------------------------------------ aiming
   /** Every enemy that could be aimed at, the one nearest to the middle of the view first. */
@@ -263,9 +293,13 @@ export class Fight {
 
   /** A part of a spell begins, now or some time after the first. */
   private begin(cast: Cast, tell: Happening[]) {
-    const { id, spell: { field: shape, does }, ahead } = cast, { x, z } = this.at;
-    // It begins a step ahead of the player and goes through whatever they aim at.
-    if (shape) this.fields.push({ id, shape, does, x: x + ahead.x * 1.2, z: z + ahead.z * 1.2, ahead, age: 0 });
+    const { id, spell: { element, field: shape, does, look }, ahead, goal } = cast;
+    if (shape) {
+      const field: Field = { id, shape, of: element, look, does: does?.length ? does : undefined, ...placed(shape, this.at, ahead, { x: goal[0], z: goal[2] }), ahead, age: 0 };
+      if (shape.outline === "path") field.trail = [{ x: field.x, z: field.z }];
+      this.fields.push(field);
+      this.filled.set(id, cast);
+    }
     tell.push({ what: "cast", cast });
   }
 
@@ -797,7 +831,7 @@ export class Fight {
       else if (how === "strike") {
         this.happened.push({ what: "slams", foe });
         const facing = Math.cos(foe.turn - Math.atan2(dx, dz));
-        if (away < foe.arm + PLAYER_WIDE && facing > 0.25 && prey.y - foe.y < 1.1) this.struck(foe, prey.ally, dx / (away || 1), dz / (away || 1));
+        if (away < foe.arm + PLAYER_WIDE && facing > 0.25 && prey.y - foe.y < 1.1 && !this.walled(foe.x, foe.z, prey.x, prey.z)) this.struck(foe, prey.ally, dx / (away || 1), dz / (away || 1));
       }
     }
     if (foe.high || foe.stiff) this.put(foe, live);
@@ -826,10 +860,13 @@ export class Fight {
       const stone = this.stones[i], { from, to, at, lasts } = stone;
       if (stone.landed) { this.stones.splice(i, 1); continue; }
       const t = Math.min(1, (stone.age += dt) / lasts), far = Math.hypot(to[0] - from[0], to[2] - from[2]), high = stone.arrow ? far * 0.035 : 0.5 + far * 0.13;
+      const [bx, , bz] = at;
       for (let k = 0; k < 3; k++) at[k] = from[k] + (to[k] - from[k]) * t;
       at[1] += 4 * t * (1 - t) * high;
+      // What an enemy throws breaks on a wall of ice.
+      const stopped = stone.by instanceof Foe && this.fields.some((field) => at[1] < this.place.height(at[0], at[2]) + field.shape.high && bars(field, bx, bz, at[0], at[2]));
       const way = unit([to[0] - from[0], 0, to[2] - from[2]]), hits = stone.arrow && (stone.by instanceof Ally ? this.pierces(at, stone.by, way) : this.touches(at, stone.by.strength, way, 2.5, -0.3));
-      if (t < 1 && !hits) continue;
+      if (t < 1 && !hits && !stopped) continue;
       stone.landed = true;
       this.happened.push({ what: "crashes", stone });
       if (!stone.arrow) this.touches(at, stone.by.strength, way, 6, stone.size);
@@ -1037,14 +1074,22 @@ export class Fight {
   private free(x: number, z: number, toX: number, toZ: number): boolean {
     const steps = Math.ceil(Math.hypot(toX - x, toZ - z) / 0.5);
     for (let i = 1; i < steps; i++) if (!this.place.open(x + (toX - x) * i / steps, z + (toZ - z) * i / steps)) return false;
-    return true;
+    return !this.walled(x, z, toX, toZ);
+  }
+
+  /** Whether ice stands between two places. */
+  private walled(x: number, z: number, toX: number, toZ: number): boolean {
+    const walls = this.fields.filter(solid), steps = Math.ceil(Math.hypot(toX - x, toZ - z) / 0.4);
+    return walls.some((field) => { for (let i = 1; i <= steps; i++) if (bars(field, x + (toX - x) * (i - 1) / steps, z + (toZ - z) * (i - 1) / steps, x + (toX - x) * i / steps, z + (toZ - z) * i / steps)) return true; return false; });
   }
 
   /** Moves an enemy a little, but not into a wall, water or another enemy. */
   private step(foe: Body, x: number, z: number) {
     if (!x && !z) return;
     const { lift } = foe, room = foe instanceof Foe ? foe.room : foe.wide, inside = foe instanceof Foe && foe.moves === "fly" || !this.place.open(foe.x, foe.z);
-    const free = (nx: number, nz: number) => (inside || this.place.open(nx, nz)) && this.foes.every(({ foe: other, live }) =>
+    // Nobody walks through ice, except the helpers of whoever put it there.
+    const walls = foe instanceof Foe && foe.moves !== "fly" ? this.fields.filter(solid) : [];
+    const free = (nx: number, nz: number) => (inside || this.place.open(nx, nz)) && !walls.some((field) => bars(field, foe.x, foe.z, nx, nz)) && this.foes.every(({ foe: other, live }) =>
       other === foe || other.beaten || !live.shown || Math.hypot(other.x - nx, other.z - nz) >= Math.min((other.room + room) * 0.42, Math.hypot(other.x - foe.x, other.z - foe.z)))
       && (foe instanceof Foe || this.allies.every((other) => other === foe || other.beaten || Math.hypot(other.x - nx, other.z - nz) >= Math.min((other.wide + room) * 0.42, Math.hypot(other.x - foe.x, other.z - foe.z))));
     if (free(foe.x + x, foe.z)) foe.x += x;
