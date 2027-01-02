@@ -31,7 +31,7 @@ export function TakeModelFurther({ thing, projectId, copies, file, onKeep, onClo
   const [every, setEvery] = useState(copies > 1), [name, setName] = useState<string | null>(null);
   // What went out last week is still out.
   useEffect(() => {
-    api.sentFurther(projectId).then(({ sent }) => { setOut(sent.find((item) => item.thing === thing.id) ?? null); setKnown(true); }, () => setKnown(true));
+    api.sentFurther(projectId).then(({ sent }) => { setOut(sent.find((item) => item.of === "model" && item.thing === thing.id) ?? null); setKnown(true); }, () => setKnown(true));
   }, [projectId, thing.id]);
   useLook(out?.id, setOut, setTrouble);
   const program = out?.program ?? choices.find(({ studio }) => studio.id === picked)!.studio.name, used = choices.find(({ studio }) => studio.name === program)?.studio;

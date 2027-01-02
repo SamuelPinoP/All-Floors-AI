@@ -12,6 +12,7 @@ import type { ChatTurn, Place, Preview, Project, ProjectSummary, SceneObject, St
 import type { EditCommand, EditScene } from "./lib/edits";
 import { readPanels, savePanels, type Panels } from "./lib/panels";
 import { readRoute, routeHash, type Route } from "./lib/route";
+import { cameBack, roofCovers, wallsCover, withPictures } from "./lib/surfaceFiles";
 import { GROUNDS } from "./lib/surfaces";
 import { sceneHas } from "./lib/sceneObjects";
 import { KEYS } from "./lib/shortcuts";
@@ -59,6 +60,7 @@ import { SelectionPanel } from "./components/panels/SelectionPanel";
 import { SkyPanel } from "./components/panels/SkyPanel";
 import { SoundPanel } from "./components/panels/SoundPanel";
 import { TakeModelFurther } from "./components/TakeModelFurther";
+import type { FurtherSurface } from "./components/TakeSurfaceFurther";
 import type { FieldPulled, FieldShown } from "./engine/fields";
 import { SpellsPanel } from "./components/panels/SpellsPanel";
 import { WaterPanel } from "./components/panels/WaterPanel";
@@ -195,6 +197,11 @@ export default function App() {
     [project, selected],
   );
   const selectedObject = selectedObjects.length === 1 ? selectedObjects[0] : null;
+  const yours = useMemo(() => {
+    const { terrain, terrain_material: ground, objects = [] } = project?.preview ?? {};
+    return cameBack([...objects.flatMap((one) => [{ material: one.material, covers: wallsCover(one) }, { material: one.roof_material, covers: roofCovers(one) }]),
+      ...(terrain ? [{ material: ground, covers: [terrain.size_m, terrain.size_m] as [number, number] }] : [])]);
+  }, [project]);
   const designs = designsOf(project, picking);
   // Another world or Play puts it away.
   // Four golems under fire, or four enemies, are enough to draw. The world behind them waits.
@@ -264,6 +271,7 @@ export default function App() {
   const findCosts = useCallback(() => viewportRef.current?.findCosts() ?? Promise.resolve(null), []);
 
   const lookedAt = useCallback(() => viewportRef.current?.lookedAt() ?? [0, 0] as [number, number], []);
+  const drawSurfaceLook = useCallback<FurtherSurface["look"]>((material, wide, tall) => viewportRef.current?.surfaceLook(material, wide, tall) ?? Promise.resolve(null), []);
   const drawPortrait = useCallback((thing: SceneObject) => viewportRef.current?.portrait(thing) ?? null, []);
   const viewNow = useCallback(() => viewportRef.current, []);
   /** The model of something as a small file, for the practice ground of an enemy. */
@@ -1175,7 +1183,9 @@ export default function App() {
             : panels.tool === "spells" ? <SpellsPanel key={`${project.id}-${newSpell}`} first={newSpell} preview={preview} busy={busy} volume={settings.sound} edit={edit} onPlay={togglePlay} onField={showField} drawViews={fieldViews} draw={drawPortrait} file={modelFile} />
             : panels.tool === "plants" ? <PlantsPanel key={project.id} busy={busy} edit={edit} onBrush={setBrush} />
             : <div className="editor editor--panel"><MaterialEditor key={project.id} saved={preview.terrain_material ?? null}
-              surfaces={GROUNDS} covers={[preview.terrain.size_m, preview.terrain.size_m]} busy={busy} ownLook="Natural ground"
+              surfaces={GROUNDS} yours={yours} covers={[preview.terrain.size_m, preview.terrain.size_m]} busy={busy} ownLook="Natural ground"
+              further={{ projectId: project.id, part: "ground", label: "Ground", others: 0, look: drawSurfaceLook,
+                onUse: async (maps) => preview.terrain_material ? Boolean(await edit({ type: "set_terrain_material", material: withPictures(preview.terrain_material, maps) })) : false }}
               onTry={(material) => tryOut(material && { terrain_material: material })}
               onSave={(material) => edit({ type: "set_terrain_material", material })} /></div>}
           </Dock>
@@ -1257,6 +1267,7 @@ export default function App() {
               onEdit={() => setEditing({ thing: selectedObject, placed: true })}
               onBringBack={(file, every) => bringBack(selectedObject.id, file, every)} onFurther={() => setSending(selectedObject)}
               trial={{ preview, volume: settings.sound, file: modelFile, meet: startPlay }}
+              projectId={project.id} look={drawSurfaceLook} yours={yours}
               onTry={(object) => viewportRef.current?.tryObject(object)} />
           </Dock>
         ))}

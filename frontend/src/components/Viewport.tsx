@@ -3,7 +3,7 @@ import type { Workbench } from "../viewport/editor/workbench";
 import type { Turntable } from "../viewport/turntable";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { FieldPulled, FieldShown } from "../engine/fields";
-import type { Preview, Project, SceneObject } from "../types";
+import type { MaterialSettings, Preview, Project, SceneObject } from "../types";
 import { SceneView, type Loading, type Look, type MenuSpot, type Side, type ViewportStats } from "../viewport/SceneView";
 import { Pace, type QualityChoice, type QualityLevel } from "../viewport/quality";
 import type { Costs } from "../viewport/costs";
@@ -49,6 +49,8 @@ export interface ViewportHandle {
   playStart: () => [number, number, number] | null;
   /** A picture of something, as it would look in the world. Null while it can't be drawn. */
   portrait: (object: SceneObject) => string | null;
+  /** A surface on a ball and a wall. */
+  surfaceLook: (settings: MaterialSettings, wide: number, tall: number) => Promise<HTMLCanvasElement | null>;
   /** Puts something on a stand to turn it around. Null when the 3D view is gone. */
   inspect: (object: SceneObject) => Promise<Turntable | null>;
   /** Somebody who isn't in the world, on a stand. Null when the 3D view is gone. */
@@ -359,6 +361,7 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(
     lookedFrom: () => viewRef.current?.lookedFrom(),
     playStart: () => viewRef.current?.playStart() ?? null,
     portrait: (object) => viewRef.current?.portrait(object) ?? null,
+    surfaceLook: async (settings, wide, tall) => viewRef.current?.surfaceLook(settings, wide, tall) ?? null,
     inspect: async (object) => (await viewRef.current?.inspect(object)) ?? null,
     meet: async (object) => (await viewRef.current?.meet(object)) ?? null,
     packThing: (object) => viewRef.current?.packThing(object) ?? Promise.reject(new Error("The 3D view isn't ready.")),

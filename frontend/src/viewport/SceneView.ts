@@ -97,6 +97,7 @@ import { groundNormal, GroundTiles } from "./ground/tiles";
 import { pictureOf } from "./picture";
 import { blurSize, fieldOfView, fly, LENSES, lensOf, photoSize, type PhotoSettings } from "./photo";
 import { portrait, Sitter } from "./portrait";
+import { surfaceLook } from "./surfaceLook";
 import type { Portrait } from "../lib/usePortraits";
 import type { Stand } from "../lib/designs";
 import { PersonStand, ThingStand } from "./stand";
@@ -1536,6 +1537,11 @@ export class SceneView {
       picture: async (model) => new Uint8Array(await (await new Promise<Blob>((resolve, reject) =>
         portrait(this.renderer, model).toBlob((blob) => (blob ? resolve(blob) : reject(new Error("The picture could not be made."))), "image/png"))).arrayBuffer()),
     }).finally(() => leavers.dispose());
+  }
+
+  /** A surface on a ball and a wall. */
+  async surfaceLook(settings: MaterialSettings, wide: number, tall: number): Promise<HTMLCanvasElement | null> {
+    return this.disposed ? null : surfaceLook(this.renderer, settings, wide, tall);
   }
 
   /** A picture of something that needn't be in the world, as it would stand there. */

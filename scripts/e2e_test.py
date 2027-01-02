@@ -829,6 +829,84 @@ def surface_materials(studio: Studio) -> str:
             "and the ground turned to gravel and back")
 
 
+def surface_goes_out(studio: Studio) -> str:
+    """Take brick walls to a paint program and back: they look changed, keep their size, and one undo takes them off."""
+    page = studio.page
+    building = next(item for item in studio.open_world()["preview"]["objects"] if item["kind"] == "building")
+    studio.button("Objects").click()
+    page.locator(".objects__row", has_text=building["label"]).first.click()
+    page.get_by_text("Surface", exact=True).click()
+    first = studio.saves_edit("Brick", "Object material")["material"]
+    further = page.locator(".editor").get_by_role("button", name="Take it further")
+    further.scroll_into_view_if_needed()
+    further.click()
+    choose = page.get_by_role("dialog", name="Take Brick further")
+    expect(choose.get_by_role("radio", name="Krita")).to_be_checked()
+    studio.shot("take-a-surface-further")
+    choose.get_by_role("button", name="Get the pictures ready").click()
+    window = page.get_by_role("dialog", name="Brick in Krita")
+    folder = Path(window.locator(".further__place").inner_text(timeout=WAIT_MS))
+    names = {path.name for path in folder.iterdir()}
+    sent = {f"T_Brick_{kind}.png" for kind in ("BaseColor", "Normal", "Roughness", "Preview")}
+    assert sent <= names, sorted(names)
+    wide = struct.unpack(">I", (folder / "T_Brick_BaseColor.png").read_bytes()[16:20])[0]
+    assert wide == 1024, f"the picture went out {wide} pixels wide"
+    expect(window.get_by_text("Nothing in the folder has changed yet.")).to_be_visible()
+
+    def paint(name: str, how: str) -> None:
+        """What a paint program would do: open a picture, change it and save it under the same name."""
+        data = base64.b64encode((folder / name).read_bytes()).decode()
+        painted = page.evaluate("""async ([data, how]) => {
+            const image = new Image();
+            image.src = `data:image/png;base64,${data}`;
+            await image.decode();
+            const canvas = document.createElement("canvas");
+            [canvas.width, canvas.height] = [image.width, image.height];
+            const pen = canvas.getContext("2d");
+            pen.drawImage(image, 0, 0);
+            if (how === "spot") {
+                pen.fillStyle = "#2f6b3a";
+                pen.beginPath();
+                pen.arc(canvas.width / 2, canvas.height / 2, canvas.width / 5, 0, 7);
+                pen.fill();
+            } else {
+                const dots = pen.getImageData(0, 0, canvas.width, canvas.height);
+                for (let i = 1; i < dots.data.length; i += 4) dots.data[i] = 255 - dots.data[i];
+                pen.putImageData(dots, 0, 0);
+            }
+            return canvas.toDataURL("image/png").split(",")[1];
+        }""", [data, how])
+        (folder / name).write_bytes(base64.b64decode(painted))
+
+    paint("T_Brick_BaseColor.png", "spot")
+    # Unreal and DirectX want the green of the bumps the other way round, and many programs save it so.
+    paint("T_Brick_Normal.png", "green")
+    use = window.get_by_role("button", name="Use it")
+    expect(use).to_be_visible(timeout=WAIT_MS)
+    expect(window.get_by_text("Color, Bumps changed.")).to_be_visible(timeout=WAIT_MS)
+    expect(window.get_by_text("so it was turned round")).to_be_visible()
+    for label in ("Now", "Changed"):
+        expect(window.get_by_role("img", name=f"{label}, on a ball and a wall")).to_be_visible(timeout=WAIT_MS)
+    studio.shot("surface-came-back")
+    with page.expect_response(lambda response: response.url.endswith("/edits")) as saved:
+        use.click()
+    worn = next(item for item in saved.value.json()["project"]["preview"]["objects"] if item["id"] == building["id"])["material"]
+    window.wait_for(state="detached")
+    assert worn["uv_scale"] == first["uv_scale"], "the bricks changed their size"
+    assert worn["maps"]["roughness"] == first["maps"]["roughness"], "the roughness changed, and nobody touched it"
+    for channel in ("base_color", "normal"):
+        picture = httpx.get(f"{studio.base}/api/pictures/{worn['maps'][channel]}", timeout=30)
+        assert picture.status_code == 200 and picture.content[:4] == b"\x89PNG", (channel, picture.status_code)
+    studio.button("Close objects").click()
+    page.wait_for_timeout(1500)
+    studio.shot("painted-walls")
+    with page.expect_response(lambda response: response.url.endswith("/undo")) as undone:
+        studio.button("Undo").first.click()
+    back = next(item for item in undone.value.json()["preview"]["objects"] if item["id"] == building["id"])["material"]
+    assert back["maps"] == first["maps"], "the first bricks didn't come back"
+    return "brick went out as pictures, came back with a green spot and its bumps turned the right way, and one undo took it off"
+
+
 def plants(studio: Studio) -> str:
     """Plant and clear with a brush, straight on the ground."""
     page = studio.page
@@ -2687,6 +2765,7 @@ TESTS: dict[str, tuple[str, Callable[[Studio], str]]] = {
     "created": ("Made for every world", made_for_every_world),
     "parts": ("Things that do something", things_that_do_something),
     "materials": ("Surface materials", surface_materials),
+    "surface-further": ("A surface goes to a paint program and comes back", surface_goes_out),
     "plants": ("Plants painted on the ground", plants),
     "water": ("Water features", water_features),
     "atmosphere": ("Atmosphere", atmosphere),
@@ -2752,7 +2831,7 @@ SECONDS = {"scene": 180, "further": 95, "home": 85, "picture": 5, "handles": 320
            "accessibility": 40, "chat": 175, "waits": 45, "houses": 120, "walls": 110, "created": 110, "parts": 100, "materials": 125, "plants": 60, "water": 85, "atmosphere": 115,
            "floors": 110, "first-steps": 115, "objects": 145, "exports": 115, "game": 125, "falling": 55, "local-ai": 120,
            "own-models": 160, "model-editor": 70,
-           "model-further": 130}
+           "model-further": 130, "surface-further": 130}
 
 
 def parts_of(names: list[str], count: int) -> list[list[str]]:

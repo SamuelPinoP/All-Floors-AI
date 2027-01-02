@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { drawSurface, GROUNDS, WALLS } from "./surfaces";
+import { seams } from "./surfaceFiles";
+import { drawSurface, GROUNDS, ROOFS, shadeOf, WALLS } from "./surfaces";
 
 // The tests run without a page, and this is all of ImageData that drawing needs.
 beforeAll(() => {
@@ -23,5 +24,20 @@ describe("drawn surfaces", () => {
   it("points its bumps away from the surface", () => {
     const { data } = drawSurface(WALLS[1], 32).normal;
     for (let i = 2; i < data.length; i += 4) expect(data[i]).toBeGreaterThanOrEqual(127);
+  });
+
+  it("know how dark their low places are, for other programs", () => {
+    // A joint across a flat wall, which also goes round at the edge.
+    const side = 96, heights = new Float32Array(side * side).map((_, i) => (Math.floor(i / side) < 2 ? 0 : 1)), shade = shadeOf(heights, side);
+    const at = (y: number) => shade.data[(y * side + 40) * 4];
+    expect(at(0)).toBeLessThan(200);
+    expect(at(1)).toBe(at(0));
+    expect(at(48)).toBe(255);
+    expect(at(95)).toBe(255);
+  });
+
+  it.each([...WALLS, ...ROOFS, ...GROUNDS])("$label goes to a paint program without a warning about seams", (surface) => {
+    const { colour, normal, rough } = drawSurface(surface, 256);
+    for (const picture of [colour, normal, rough]) expect(seams(picture)).toEqual({ sideways: false, upright: false });
   });
 });

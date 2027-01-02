@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { FoliageSettings, Preview, SceneObject } from "../../types";
+import type { FoliageSettings, MaterialSettings, Preview, SceneObject } from "../../types";
+import type { FurtherSurface } from "../TakeSurfaceFurther";
 import type { EditScene } from "../../lib/edits";
 import { KEYS } from "../../lib/shortcuts";
 import { Button, IconButton, Spinner } from "../../ui/Button";
@@ -11,6 +12,7 @@ import { madeOf } from "../../engine/foes";
 import { BehaviourEditor, type Trial } from "../BehaviourEditor";
 import { ModelVersions } from "../ModelVersions";
 import { MaterialEditor } from "../MaterialEditor";
+import { AT_ONCE, roofCovers, wallsCover, wearing, withPictures, type OwnSurface } from "../../lib/surfaceFiles";
 import { ROOFS, WALLS } from "../../lib/surfaces";
 import { useDraft } from "../../lib/useDraft";
 import { PLANTS } from "../../lib/plants";
@@ -37,8 +39,13 @@ function painted(object: SceneObject, color: string): SceneObject {
 }
 
 /** The selected object: where it stands, its size, colour and surface. Mount it with a key per object. */
-export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplicate, onDelete, onDownload, onTry, onRegard, onSay, terrain, onBrush, naming, onNaming, ground, onEdit, onBringBack, onFurther, trial }: {
+export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplicate, onDelete, onDownload, onTry, onRegard, onSay, terrain, onBrush, naming, onNaming, ground, onEdit, onBringBack, onFurther, trial, projectId, look, yours }: {
   trial?: Trial;
+  projectId: string;
+  /** Surfaces of this world that came back from other programs. */
+  yours: OwnSurface[];
+  /** Draws a surface on a ball and a wall. */
+  look: FurtherSurface["look"];
   object: SceneObject;
   /** Everything in the world, for rules that are about something else. */
   objects: SceneObject[];
@@ -76,7 +83,7 @@ export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplica
   const trying = useRef(false), stopTrying = useRef(onTry);
   useEffect(() => { stopTrying.current = onTry; });
   useEffect(() => () => { if (trying.current) stopTrying.current(null); }, []);
-  const [covered, setCovered] = useState<"walls" | "roof">("walls"), span = Math.max(object.size[0], object.size[2]);
+  const [covered, setCovered] = useState<"walls" | "roof">("walls");
   const [saving, setSaving] = useState<"GLB" | "game" | null>(null);
   const [name, setName] = useState(object.label);
   // Undo, a chat message or the list can change the name too.
@@ -92,6 +99,21 @@ export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplica
   // A model that somebody brought has its own colours and surfaces.
   const brought = object.asset?.archetype === "own_model";
   const copies = copiesOf(object, objects);
+  /** The walls or the roof on their way to a paint program. What comes back goes on this object, or on all that have the same. */
+  const surface = (part: "walls" | "roof", worn?: MaterialSettings): FurtherSurface => {
+    const alike = worn ? wearing(worn.maps, part, objects).filter(({ id }) => id !== object.id) : [];
+    return {
+      projectId, part, thing: object.id, label: object.label, others: alike.length, look,
+      onUse: async (maps, all) => {
+        if (!worn) return false;
+        const change = [object, ...(all ? alike : [])].map((one) => ({
+          type: "update_object", object_id: one.id, ...(part === "roof" ? { material_on: "roof" } : {}), material: withPictures((part === "roof" ? one.roof_material : one.material)!, maps),
+        }));
+        for (let i = 0; i < change.length; i += AT_ONCE) if (!await edit(...change.slice(i, i + AT_ONCE))) return false;
+        return true;
+      },
+    };
+  };
   const [every, setEvery] = useState(true), [bringing, setBringing] = useState(false);
 
   async function bringBack(file: File) {
@@ -205,11 +227,11 @@ export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplica
           tabs={[{ id: "walls", label: "Walls" }, { id: "roof", label: "Roof" }]} />}
         {covered === "roof" && object.kind === "building"
           ? <MaterialEditor key="roof" saved={object.roof_material ?? null} surfaces={ROOFS} busy={busy} ownLook="Back to how it was made"
-            covers={[span, span]}
+            yours={yours} covers={roofCovers(object)} further={surface("roof", object.roof_material)}
             onTry={(material) => onTry(material && { ...object, roof_material: material })}
             onSave={(material) => edit({ type: "update_object", object_id: object.id, material_on: "roof", ...(material ? { material } : { clear_material: true }) })} />
           : <MaterialEditor key="walls" saved={object.material ?? null} surfaces={WALLS} busy={busy} ownLook="Back to how it was made"
-            covers={[span, object.size[1]]}
+            yours={yours} covers={wallsCover(object)} further={surface("walls", object.material)}
             onTry={(material) => onTry(material && { ...object, material })}
             onSave={(material) => edit({ type: "update_object", object_id: object.id, ...(material ? { material } : { clear_material: true }) })} />}
       </FieldGroup>}</>}

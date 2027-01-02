@@ -35,5 +35,26 @@
     "for": [
       { "kind": "model", "job": "reshape", "best": "Reshapes, sculpts and paints a model, all in one program", "label": "recommended", "why": "It costs nothing and reads and writes our files. Flow, a film made in it, won the Academy Award for animated features in 2025.", "source": "https://80.lv/articles/blender-made-movie-flow-wins-an-oscar-at-the-97th-academy-awards-ceremony" }
     ]
+  },
+  {
+    "id": "krita", "name": "Krita", "price": "Free", "free": true, "systems": "Windows, macOS and Linux", "online": false,
+    "page": "https://krita.org/en/download/", "reads": ["PNG", "JPG"], "gives": ["PNG", "JPG"], "checked": "2027-01-02",
+    "for": [
+      { "kind": "surface", "job": "paint", "best": "Paints over a surface, and a stroke that leaves one side goes on at the other", "label": "recommended", "why": "It costs nothing, and its wrap-around mode was made for surfaces that go round without a seam.", "source": "https://krita.org/en/posts/2013/new-wraparound-tool/" }
+    ]
+  },
+  {
+    "id": "material-maker", "name": "Material Maker", "price": "Free, or what you want to pay", "free": true, "systems": "Windows, macOS and Linux", "online": false,
+    "page": "https://rodzilla.itch.io/material-maker", "reads": ["PNG", "JPG"], "gives": ["PNG"], "checked": "2027-01-02",
+    "for": [
+      { "kind": "surface", "job": "make", "best": "Builds surfaces out of blocks, with color, bumps and roughness at once", "label": "recommended", "why": "It costs nothing, its code is open, and it writes surfaces for Godot, Unity and Unreal too.", "source": "https://godotengine.org/article/godot-showcase-material-maker/" }
+    ]
+  },
+  {
+    "id": "substance-painter", "name": "Substance 3D Painter", "price": "$199.99, or by the month", "free": false, "systems": "Windows, macOS and Linux", "online": false,
+    "page": "https://store.steampowered.com/app/4329260", "reads": ["PNG", "JPG"], "gives": ["PNG", "JPG"], "checked": "2027-01-02",
+    "for": [
+      { "kind": "surface", "job": "paint", "best": "Layers of dirt, rust and wear over a surface", "label": "popular", "why": "Its maker says that all characters of Clair Obscur: Expedition 33 were painted in it.", "source": "https://blog.adobe.com/en/publish/2025/10/16/how-substance-3d-powered-art-clair-obscur-expedition-33" }
+    ]
   }
 ]

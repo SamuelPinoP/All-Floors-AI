@@ -56,12 +56,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 /** One file that goes to another program: what it's called, which recording it is, and how loud. */
+/** What a surface covers: the walls or the roof of a thing, or the ground of the world. */
+export type SurfacePart = "walls" | "roof" | "ground";
 export interface SentFile { name: string; heard?: string; loud: number }
 /** A folder on this PC with something that went to another program, and what lies in it now. */
 export interface Handover {
   id: string; of: string; label: string; program: string; made: string; folder: string;
-  /** The object that a model belongs to. */
-  thing?: string;
+  /** The object that a model or a surface belongs to, and which part of it a surface covers. */
+  thing?: string; part?: SurfacePart;
   files: SentFile[];
   found: Array<{ name: string; state: "same" | "changed" | "new"; bytes: number }>;
   /** Files that can't be heard, such as a project of the other program. */
@@ -98,7 +100,7 @@ export const api = {
     }),
   /** Keeps a sound file on this PC and says what it is called there. */
   /** Makes a folder on this PC for something that goes to another program. */
-  sendFurther: (what: { project: string; of: string; thing?: string; label: string; program: string; files: SentFile[] }) =>
+  sendFurther: (what: { project: string; of: string; thing?: string; part?: SurfacePart; label: string; program: string; files: Array<{ name: string; heard?: string; loud?: number }> }) =>
     request<Handover>("/api/further", { method: "POST", body: JSON.stringify(what) }),
   putFurther: async (place: string, name: string, file: Blob) => {
     const answer = await reach(`/api/further/${place}/${encodeURIComponent(name)}`, { method: "PUT", body: file });
@@ -106,6 +108,12 @@ export const api = {
   },
   /** What went out from a world, and what changed in each folder since. */
   sentFurther: (id: string) => request<{ sent: Handover[] }>(`/api/projects/${id}/further`),
+  /** Keeps a picture of a surface on this PC, and says what a world calls it. */
+  keepPicture: async (picture: Blob): Promise<string> => {
+    const answer = await reach("/api/pictures", { method: "POST", body: picture });
+    if (!answer.ok) throw new Error(await errorMessage(answer));
+    return ((await answer.json()) as { file: string }).file;
+  },
   lookFurther: (place: string) => request<Handover>(`/api/further/${place}`),
   fetchFurther: async (place: string, name: string) => {
     const answer = await reach(`/api/further/${place}/${encodeURIComponent(name)}`);

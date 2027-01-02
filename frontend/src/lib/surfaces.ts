@@ -22,10 +22,10 @@ const random = (x: number, y: number, seed = 0) => fract(Math.sin(x * 127.1 + y 
 const tint = (from: Colour, to: Colour, t: number): Colour => [lerp(from[0], to[0], t), lerp(from[1], to[1], t), lerp(from[2], to[2], t)];
 const shade = (colour: Colour, by: number): Colour => [colour[0] * by, colour[1] * by, colour[2] * by];
 
-/** Soft noise that repeats after `cells` cells, so the texture's edges meet. */
-function noise(u: number, v: number, cells: number, seed = 0): number {
-  const x = u * cells, y = v * cells, ix = Math.floor(x), iy = Math.floor(y);
-  const at = (i: number, j: number) => random((ix + i + cells) % cells, (iy + j + cells) % cells, seed);
+/** Soft noise that repeats after `cells` cells, and after `tall` cells upwards, so the texture's edges meet. */
+function noise(u: number, v: number, cells: number, seed = 0, tall = cells): number {
+  const x = u * cells, y = v * tall, ix = Math.floor(x), iy = Math.floor(y);
+  const at = (i: number, j: number) => random((ix + i + cells) % cells, (iy + j + tall) % tall, seed);
   const sx = smooth(0, 1, x - ix), sy = smooth(0, 1, y - iy);
   return lerp(lerp(at(0, 0), at(1, 0), sx), lerp(at(0, 1), at(1, 1), sx), sy);
 }
@@ -82,12 +82,12 @@ const DRAW: Record<string, Draw> = {
   planks: (u, v) => {
     const { fy, id, solid } = blocks(u, v, 1, 6, 0.006, 0.37);
     const wave = noise(u, v, 4, 20) * 0.25, ring = fract((fy + wave + id * 7) * 5 + noise(u, v, 12, 21) * 0.7);
-    const grain = Math.abs(ring - 0.5) * 2, streak = noise(u * 0.25, v, 128, 22);
+    const grain = Math.abs(ring - 0.5) * 2, streak = noise(u, v, 32, 22, 128);
     return { colour: shade(tint([126, 84, 50], [176, 128, 82], id * 0.6 + grain * 0.4), (0.84 + streak * 0.26) * lerp(0.35, 1, solid)),
       height: solid * 0.75 + grain * 0.12, rough: 0.66 };
   },
   metal: (u, v) => {
-    const brushed = noise(u * 0.03125, v, 256, 30) * 0.6 + noise(u * 0.0625, v, 128, 31) * 0.4, stain = rough(u, v, 4, 33);
+    const brushed = noise(u, v, 8, 30, 256) * 0.6 + noise(u, v, 8, 31, 128) * 0.4, stain = rough(u, v, 4, 33);
     const seam = blocks(u, v, 2, 2, 0.005, 0);
     return { colour: shade([176, 182, 188], (0.86 + brushed * 0.18) * (0.93 + stain * 0.1) * lerp(0.5, 1, seam.solid)),
       height: seam.solid * 0.8 + brushed * 0.05, rough: 0.26 + brushed * 0.16 + stain * 0.08 };
@@ -107,7 +107,7 @@ const DRAW: Record<string, Draw> = {
     return { colour: tint([146, 148, 154], [240, 238, 234], smooth(0, 0.42, vein) * 0.8 + cloud * 0.2), height: 0.5, rough: 0.14 };
   },
   grass: (u, v) => {
-    const blades = noise(u, v * 0.5, 128, 70) * 0.5 + noise(u * 0.5, v, 128, 71) * 0.5, patch = rough(u, v, 5, 72);
+    const blades = noise(u, v, 128, 70, 64) * 0.5 + noise(u, v, 64, 71, 128) * 0.5, patch = rough(u, v, 5, 72);
     return { colour: shade(tint([58, 92, 34], [118, 146, 62], blades * 0.7 + patch * 0.3), 0.74 + blades * 0.5), height: blades, rough: 0.95 };
   },
   sand: (u, v) => {
@@ -163,7 +163,7 @@ export const GROUNDS: Surface[] = [
 /** Surfaces for roofs. */
 export const ROOFS: Surface[] = ["roof", "planks", "metal", "stone", "concrete", "gravel", "grass"].map((id) => [...WALLS, ...GROUNDS].find((surface) => surface.id === id)!);
 
-interface Drawn { colour: ImageData; normal: ImageData; rough: ImageData }
+interface Drawn { colour: ImageData; normal: ImageData; rough: ImageData; heights: Float32Array }
 
 /** Draws a surface's colour, bumps and roughness. */
 export function drawSurface(surface: Surface, side = SIDE): Drawn {
@@ -182,10 +182,32 @@ export function drawSurface(surface: Surface, side = SIDE): Drawn {
     const nx = (at(-1, 0) - at(1, 0)) * bumps, ny = (at(0, 1) - at(0, -1)) * bumps, length = Math.hypot(nx, ny, 1);
     drawn.normal.data.set([(nx / length * 0.5 + 0.5) * 255, (ny / length * 0.5 + 0.5) * 255, (1 / length * 0.5 + 0.5) * 255, 255], (y * side + x) * 4);
   }
-  return drawn;
+  return { ...drawn, heights };
 }
 
-function toCanvas(image: ImageData): HTMLCanvasElement {
+/** How much light reaches the low places of a surface, as paint programs and engines take it: white is open, dark is a gap. */
+export function shadeOf(heights: Float32Array, side: number): ImageData {
+  const reach = Math.max(1, Math.round(side / 48)), width = reach * 2 + 1, across = new Float32Array(side * side), shade = new ImageData(side, side);
+  const round = (i: number) => (i + side) % side;
+  // How high it is around each dot, first along the rows and then along the columns.
+  for (let y = 0; y < side; y++) {
+    let sum = 0;
+    for (let i = -reach; i <= reach; i++) sum += heights[y * side + round(i)];
+    for (let x = 0; x < side; x++) { across[y * side + x] = sum / width; sum += heights[y * side + round(x + reach + 1)] - heights[y * side + round(x - reach)]; }
+  }
+  for (let x = 0; x < side; x++) {
+    let sum = 0;
+    for (let i = -reach; i <= reach; i++) sum += across[round(i) * side + x];
+    for (let y = 0; y < side; y++) {
+      const i = y * side + x, light = 255 * Math.max(0.35, 1 - Math.max(0, sum / width - heights[i]) * 0.9);
+      shade.data.set([light, light, light, 255], i * 4);
+      sum += across[round(y + reach + 1) * side + x] - across[round(y - reach) * side + x];
+    }
+  }
+  return shade;
+}
+
+export function toCanvas(image: ImageData): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   canvas.width = image.width;
   canvas.height = image.height;
@@ -208,21 +230,29 @@ export function surfaceMaterial(surface: Surface, wide: number, tall: number): M
   return { ...defaultMaterial(), roughness: 1, metalness: surface.metalness ?? 0, uv_scale: [repeats(wide), repeats(tall)], maps: made };
 }
 
+/** A surface with light falling across it from the top left. What has no bumps is flat, and what has no roughness is dull. */
+export function litPicture(colour: ImageData, normal?: ImageData, rough?: ImageData): HTMLCanvasElement {
+  const { width, height } = colour, lit = new ImageData(width, height);
+  // The pictures of one surface need not be equally large.
+  const at = (from: ImageData, x: number, y: number) => (Math.floor(y / height * from.height) * from.width + Math.floor(x / width * from.width)) * 4;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const i = (y * width + x) * 4, k = normal ? at(normal, x, y) : 0, across = x / width, down = y / height;
+    const [nx, ny, nz] = normal ? [0, 1, 2].map((axis) => normal.data[k + axis] / 127.5 - 1) : [0, 0, 1];
+    const light = Math.max(0, nx * -0.5 + ny * 0.55 + nz * 0.67) * 1.05 + 0.28 - (across + down) * 0.12;
+    const shine = (1 - (rough ? rough.data[at(rough, x, y)] / 255 : 0.9)) ** 2 * Math.max(0, 1 - Math.hypot(across - 0.3, down - 0.28) * 2.4) * 110;
+    for (let channel = 0; channel < 3; channel++) lit.data[i + channel] = Math.min(255, colour.data[i + channel] * light + shine);
+    lit.data[i + 3] = 255;
+  }
+  return toCanvas(lit);
+}
+
 const pictures = new Map<string, string>();
 
 /** A small picture of a surface with light falling across it from the top left. */
 export function surfacePicture(surface: Surface): string {
   const known = pictures.get(surface.id);
   if (known) return known;
-  const { colour, normal, rough: roughness } = drawSurface(surface, 128), size = colour.width;
-  for (let i = 0; i < size * size; i++) {
-    const [nx, ny, nz] = [0, 1, 2].map((axis) => normal.data[i * 4 + axis] / 127.5 - 1);
-    const across = (i % size) / size, down = Math.floor(i / size) / size;
-    const light = Math.max(0, nx * -0.5 + ny * 0.55 + nz * 0.67) * 1.05 + 0.28 - (across + down) * 0.12;
-    const shine = (1 - roughness.data[i * 4] / 255) ** 2 * Math.max(0, 1 - Math.hypot(across - 0.3, down - 0.28) * 2.4) * 110;
-    for (let channel = 0; channel < 3; channel++) colour.data[i * 4 + channel] = Math.min(255, colour.data[i * 4 + channel] * light + shine);
-  }
-  const picture = toCanvas(colour).toDataURL("image/jpeg", 0.86);
+  const { colour, normal, rough } = drawSurface(surface, 128), picture = litPicture(colour, normal, rough).toDataURL("image/jpeg", 0.86);
   pictures.set(surface.id, picture);
   return picture;
 }

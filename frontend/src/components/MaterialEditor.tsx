@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import type { MaterialChannel, MaterialSettings } from "../types";
+import { pictureUrl, type OwnSurface } from "../lib/surfaceFiles";
 import { defaultMaterial, surfaceMaterial, surfacePicture, type Surface } from "../lib/surfaces";
 import { useDraft } from "../lib/useDraft";
 import { Button } from "../ui/Button";
 import { ColorField, FieldGroup, FileField, NumberField, Slider } from "../ui/Field";
 import { Notice } from "../ui/Panel";
 import { Swatches } from "../ui/Swatches";
+import { TakeSurfaceFurther, type FurtherSurface } from "./TakeSurfaceFurther";
 import { TexturePainter } from "./TexturePainter";
 import "./Editor.css";
 
@@ -20,9 +22,13 @@ interface Props {
   /** Where the sliders start when there is no material yet. */
   color?: string;
   surfaces: Surface[];
+  /** Surfaces of this world that came back from other programs. */
+  yours?: OwnSurface[];
   /** Metres the material covers, across and up. */
   covers: [wide: number, tall: number];
   busy: boolean;
+  /** What this surface belongs to, so that it can go to another program and back. */
+  further?: FurtherSurface;
   /** What the button that takes the material off says. */
   ownLook: string;
   /** Draws a material that isn't saved yet, or the saved one for null. */
@@ -32,10 +38,10 @@ interface Props {
 }
 
 /** Picks a surface from pictures and tunes it. Every slider shows its effect while it moves. */
-export function MaterialEditor({ saved, color, surfaces, covers, busy, ownLook, onTry, onSave }: Props) {
+export function MaterialEditor({ saved, color, surfaces, yours = [], covers, busy, ownLook, onTry, onSave, further }: Props) {
   const draft = useDraft(saved, onTry, onSave);
   const settings = draft.value ?? defaultMaterial(color);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(""), [going, setGoing] = useState(false), pictured = Object.values(settings.maps).some(Boolean);
   const change = (part: Partial<MaterialSettings>) => draft.change({ ...settings, ...part });
   const commit = () => void draft.commit();
   const picture = draft.value?.maps.base_color;
@@ -91,6 +97,15 @@ export function MaterialEditor({ saved, color, surfaces, covers, busy, ownLook, 
         setPicked(surface);
         void draft.choose(surfaceMaterial(surface, ...covers));
       }} />
+    {yours.length > 0 && <FieldGroup title="Yours" hint="What came back from other programs into this world.">
+      <Swatches label="Your surfaces" disabled={busy} picked={String(yours.findIndex(({ material }) => JSON.stringify(material.maps) === JSON.stringify(draft.value?.maps)))}
+        items={yours.map(({ material }, i) => ({ id: String(i), label: `Yours ${i + 1}`, picture: pictureUrl(material.maps.base_color ?? Object.values(material.maps)[0]!) }))}
+        onPick={(id) => {
+          const { material, metres } = yours[Number(id)];
+          setPicked(null);
+          void draft.choose({ ...material, uv_scale: covers.map((metre, i) => Math.min(100, Math.max(0.01, Number((metre / metres[i]).toFixed(3))))) as [number, number] });
+        }} />
+    </FieldGroup>}
     <Button disabled={busy || !draft.value} onClick={() => void draft.choose(null)}>{ownLook}</Button>
     <FieldGroup title="Tune it">
       <ColorField label="Tint" value={settings.base_color} onChange={(base_color) => change({ base_color })} onCommit={commit} />
@@ -127,8 +142,12 @@ export function MaterialEditor({ saved, color, surfaces, covers, busy, ownLook, 
       {error && <Notice tone="bad" role="alert">{error}</Notice>}
     </FieldGroup>
     <FieldGroup folded title="Paint on it">
-      <TexturePainter picture={settings.maps.base_color} onPainted={(base_color) =>
+      <TexturePainter picture={settings.maps.base_color && pictureUrl(settings.maps.base_color)} onPainted={(base_color) =>
         void draft.choose({ ...settings, maps: { ...settings.maps, base_color } })} />
     </FieldGroup>
+    {further && <FieldGroup title="Take it further" hint={pictured ? "Other programs can do more with a surface. What you change comes back as a new one." : "Pick a surface above first. Then it can go to a paint program and come back."}>
+      <Button disabled={busy || !pictured} onClick={() => setGoing(true)}>Take it further</Button>
+    </FieldGroup>}
+    {going && further && <TakeSurfaceFurther settings={settings} drawn={picked} further={{ ...further, label: picked ? picked.label : further.label }} onClose={() => setGoing(false)} />}
   </div>;
 }

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { pictureUrl } from "../lib/surfaceFiles";
 import type { MaterialSettings } from "../types";
 
 export function transformUV(u: number, v: number, material: MaterialSettings): [number, number] {
@@ -53,11 +54,11 @@ export function projectTerrainUV(geometry: THREE.BufferGeometry, material: Mater
   uv.needsUpdate = true;
 }
 
-export function pbrMaterial(settings: MaterialSettings, track: <T extends { dispose: () => void }>(item: T) => T) {
+export function pbrMaterial(settings: MaterialSettings, track: <T extends { dispose: () => void }>(item: T) => T, manager?: THREE.LoadingManager) {
   const texture = (channel: keyof MaterialSettings["maps"]) => {
     const data = settings.maps[channel];
     if (!data) return null;
-    const map = track(new THREE.TextureLoader().load(data));
+    const map = track(new THREE.TextureLoader(manager).load(pictureUrl(data)));
     map.wrapS = map.wrapT = THREE.RepeatWrapping;
     map.anisotropy = 8;
     if (channel === "base_color") map.colorSpace = THREE.SRGBColorSpace;
