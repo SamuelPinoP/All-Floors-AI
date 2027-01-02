@@ -407,7 +407,7 @@ function named(habit: Habit, random: () => number, detail: TreeDetail): TreeShap
     const own = joints[branch[1]].thick;
     if (first && own < [0, fine * 0.19, fine * 0.55][detail]) return;
     const path = detail ? branch.filter((_, i) => i % (detail * 3) === 0 || i === branch.length - 1) : branch;
-    const wide = (i: number) => Math.min(own, joints[path[i]].thick) + (first ? Math.max(0, neck * 0.96 - own) * Math.max(0, 1 - i * (detail ? 0.6 : 0.22)) : Math.max(0, fine - own) * Math.max(0, 1 - i * (detail ? 0.7 : 0.24)) * 0.55);
+    const wide = (i: number) => Math.min(own, joints[path[i]].thick) + (first ? 0 : Math.max(0, neck * 0.96 - own) * Math.max(0, 1 - i * (detail ? 0.6 : 0.22)));
     limb(wood, path.map((i) => joints[i].at), (t) => wide(Math.round(t * (path.length - 1))), [!first ? 10 : own > fine * 0.4 ? 7 : own > fine * 0.16 ? 5 : 3, first ? 3 : 5, 3][detail], swayAt, first ? 1 : 2, (i) => { wood.hinge = hinges[path[i]]; });
   });
   wood.hinge = null;
