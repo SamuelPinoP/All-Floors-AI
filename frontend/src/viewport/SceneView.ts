@@ -76,6 +76,7 @@ import { FightSound } from "../sound/fightSound";
 import { WorldSound } from "../sound/worldSound";
 import { isWinter, Weather } from "./weather";
 import { Wings, type Waiting } from "./wings";
+import { meadowModels } from "./meadow/leave";
 import { WildBlocks } from "./wild/places";
 import { Wild } from "./wild/wild";
 import { woodPictures } from "./wild/wildModels";
@@ -1553,7 +1554,7 @@ export class SceneView {
     const leavers = new Leavers(this.renderer, Math.max(2048, side));
     return worldPack(title, {
       objects, creature: (object) => leavers.bring(object), buildings, side, bark, surfaces: this.ownSurfaces(),
-      small: only ? [] : [0, 1, 2].map((level) => buildings.props.scattered(level)), rocks: only ? [] : [...(this.rocks?.copies() ?? []), ...this.wild.sculpted()], wild: only ? [] : this.wild.models(bark, this.woodLooks(side)),
+      small: only ? [] : [0, 1, 2].map((level) => buildings.props.scattered(level)), rocks: only ? [] : [...(this.rocks?.copies() ?? []), ...this.wild.sculpted()], wild: only ? [] : this.wild.models(bark, this.woodLooks(side)), meadow: only || !this.preview ? [] : meadowModels(this.preview),
       height: (x, z) => this.roadHeights?.at(x, z)?.y ?? null,
       picture: async (model) => new Uint8Array(await (await new Promise<Blob>((resolve, reject) =>
         portrait(this.renderer, model).toBlob((blob) => (blob ? resolve(blob) : reject(new Error("The picture could not be made."))), "image/png"))).arrayBuffer()),

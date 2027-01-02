@@ -7,6 +7,7 @@ import { firNeedles } from "./foliage/needles";
 import { closeBark } from "./closeBark";
 import { FarTrees, type FarModel, type FarTree } from "./foliage/farTrees";
 import { CloseLeaves, GIVES_WAY, type NearTree, type SprigKind } from "./foliage/closeLeaves";
+import { farCards, withWind } from "./foliage/leave";
 import { palmLeaves } from "./foliage/palms";
 import { CLEAR, LEAF_COLOUR, leafPictures, photograph, type Foliage } from "./foliage/photograph";
 import { broadLeaves } from "./foliage/sprigs";
@@ -791,6 +792,9 @@ export class TreeLooks {
     });
   }
 
+  /** A tree for far away, as pictures on two cards. Null without a graphics card to draw them. */
+  far(name: string, parts: readonly THREE.Mesh[]) { return this.renderer && farCards(this.renderer, name, parts); }
+
   leaf(kind: LeafKind, tint: THREE.Color) {
     return this.surface(`leaf-${kind}`, tint, (shade) => {
       if (!this.leaves.has(kind)) this.leaves.set(kind, this.renderer ? leafPictures(this.renderer, kind, FOLIAGE[kind](), 1024, LEAF_PEAK) : {});
@@ -822,7 +826,11 @@ export function exportGrowing(trees: (Growing & { name: string })[], looks: Tree
   return trees.map((tree) => {
     const { kind } = tree, shape = growingShape(tree), key = `${kind}-${shape}-${detail}`;
     if (!shapes.has(key)) {
-      const made = treeShape(kind, shape, detail), lit = made.leaves?.getAttribute("color");
+      const made = treeShape(kind, shape, detail);
+      made.wood = withWind(made.wood, tree.width, tree.height);
+      if (made.leaves) made.leaves = withWind(made.leaves, tree.width, tree.height);
+      if (made.fruit) made.fruit = withWind(made.fruit, tree.width, tree.height);
+      const lit = made.leaves?.getAttribute("color");
       // A file's corners can't be brighter than white, so the leaves' own colour takes that part.
       if (lit) for (let i = 0; i < lit.count; i++) for (let k = 0; k < 3; k++) lit.setComponent(i, k, Math.min(1, lit.getComponent(i, k) / LEAF_PEAK));
       shapes.set(key, made);
