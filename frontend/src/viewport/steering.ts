@@ -133,7 +133,9 @@ export class Steering {
 
   private arrive(view: View) {
     this.glide = null;
-    this.controls.maxPolarAngle = HORIZON;
+    // A view that looks up, into a tree or at a tower, stays as it is.
+    const [[x, y, z], [tx, ty, tz]] = view, far = Math.hypot(tx - x, ty - y, tz - z);
+    this.controls.maxPolarAngle = far ? Math.max(HORIZON, Math.acos((y - ty) / far) + 0.001) : HORIZON;
     this.place(view);
   }
 

@@ -18,6 +18,7 @@ import { BuildingEditor } from "../BuildingEditor";
 import { BridgeEditor } from "../BridgeEditor";
 import { CreatureEditor } from "../CreatureEditor";
 import { isCreature } from "../../lib/creatures";
+import { KindEditor } from "../KindEditor";
 import { WallEditor } from "../WallEditor";
 import { isBridge } from "../../viewport/pieces/bridges";
 import { isWall } from "../../viewport/pieces/walls";
@@ -184,6 +185,7 @@ export function SelectionPanel({ object, objects, busy, edit, onFocus, onDuplica
       {object.kind === "building" && !object.asset?.custom_mesh && <BuildingEditor object={object} busy={busy} edit={edit} onTry={onTry} />}
       {isBridge(object) && <BridgeEditor object={object} busy={busy} edit={edit} onTry={onTry} />}
       {isWall(object) && <WallEditor object={object} busy={busy} edit={edit} onTry={onTry} onBrush={onBrush} ground={ground} />}
+      <KindEditor object={object} busy={busy} edit={edit} />
       {isCreature(object) && <CreatureEditor object={object} busy={busy} edit={edit} onTry={onTry} />}
       {!object.person && <>{!brought && !isCreature(object) && <FieldGroup title="Look">
         <ColorField label="Color" value={color.value} onChange={color.change} onCommit={() => void color.commit()} />

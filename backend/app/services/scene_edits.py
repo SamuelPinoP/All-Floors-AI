@@ -12,7 +12,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator, model_validator
 
-from app.engines import bridges, creatures, ocean, people, walls
+from app.engines import bridges, cars, creatures, ocean, people, walls
 from app.engines.assets import decorate_assets
 from app.schemas import EnvironmentBlueprint, HEX_COLOR, TerrainPreset, TimeOfDay, Weather
 from app.services import created
@@ -44,6 +44,7 @@ MAX_SCENE_OBJECTS = 1500
 MAX_MASTER_OBJECTS = 6000
 MAX_BRUSH_TOUCHES = 40
 MAX_PEOPLE = 120
+MAX_VIEWS = 24
 PLAIN_COLOR = "#d8d6d1"
 
 def _unit_input(value: Any) -> Any:
@@ -66,6 +67,8 @@ Mood = Literal["plain", "spooky"]
 Surprise = Literal["none", "chest", "crystal", "telescope", "gramophone", "old_book"]
 WindowCount = Annotated[int, Field(strict=True, ge=1, le=16)]
 WindowGrid = tuple[WindowCount, WindowCount]
+# A kind grows in a few shapes at each age. The number goes round them, whatever the kind.
+TreeShape = Annotated[int, Field(strict=True, ge=0, le=59)]
 ObjectKind = Literal[
     "building", "tree", "streetlight", "vehicle", "neon_sign", "billboard", "bench",
     "planter", "crate", "vending_machine", "dumpster", "antenna", "person", "prop",
@@ -151,6 +154,9 @@ class AddObject(EditModel):
     color: str = PLAIN_COLOR
     rotation_y: Angle = 0
     species: Literal["pine", "broadleaf", "palm", "dead", "oak", "birch", "willow", "poplar", "apple"] | None = None
+    # Which of its kind's shapes a tree has, and which car a car is. Without them the studio picks one.
+    shape: TreeShape | None = None
+    car: cars.CarKind | None = None
     # What it does in Play. A door, coin, button, flag or sign has a behaviour of its own.
     behaviour: Behaviour | None = None
     text: str | None = Field(default=None, min_length=1, max_length=240)
@@ -178,6 +184,10 @@ class AddObject(EditModel):
     def _species_only_for_tree(self) -> "AddObject":
         if self.species is not None and self.kind != "tree":
             raise ValueError("species is only valid when kind is tree.")
+        if self.shape is not None and self.kind != "tree":
+            raise ValueError("shape is only valid when kind is tree.")
+        if self.car is not None and self.kind != "vehicle":
+            raise ValueError("car is only valid when kind is vehicle.")
         building_fields = (
             self.floors, self.style, self.wall_material, self.window_grid, self.roof, self.door, self.mood,
             self.surprise, self.seed,
@@ -240,6 +250,9 @@ class UpdateObject(EditModel):
     material_on: Literal["walls", "roof"] | None = None
     foliage: SpeciesSettings | None = None
     person: people.Person | None = None
+    # Another of its kind's shapes for a tree, and another car in the place of a car.
+    shape: TreeShape | None = None
+    car: cars.CarKind | None = None
 
     @field_validator("object_id")
     @classmethod
@@ -268,7 +281,7 @@ class UpdateObject(EditModel):
                 self.floors, self.style, self.wall_material, self.window_grid, self.roof,
                 self.door, self.seed, self.rotation_y, self.color, self.glow, self.material,
                 self.clear_material, self.foliage,
-                self.person, self.mood, self.surprise, self.wall, self.bridge, self.creature,
+                self.person, self.mood, self.surprise, self.wall, self.bridge, self.creature, self.shape, self.car,
             )
         ):
             raise ValueError("update_object needs at least one field to change.")
@@ -535,6 +548,41 @@ class ApplyAtmospherePreset(EditModel):
     name: str = Field(min_length=1, max_length=60)
 
 
+ViewPoint = tuple[Coordinate, Coordinate, Coordinate]
+
+
+class SavedView(EditModel):
+    """A place to look from, with a name of its own."""
+
+    name: str = Field(min_length=1, max_length=60)
+    position: ViewPoint
+    target: ViewPoint
+
+    @field_validator("name")
+    @classmethod
+    def _named(cls, value: str) -> str:
+        return _clean_text(value, "The view's name", 60) or ""
+
+    @model_validator(mode="after")
+    def _looks_somewhere(self) -> SavedView:
+        if math.dist(self.position, self.target) < 0.01:
+            raise ValueError("A view has to look at something.")
+        return self
+
+
+class SetViews(EditModel):
+    """All the views of a world, in their order."""
+
+    type: Literal["set_views"]
+    views: list[SavedView] = Field(max_length=MAX_VIEWS)
+
+    @model_validator(mode="after")
+    def _own_names(self) -> SetViews:
+        if len({view.name.casefold() for view in self.views}) < len(self.views):
+            raise ValueError("Every view needs a name of its own.")
+        return self
+
+
 class SetSpell(EditModel):
     """A spell for the player: a new one, or the one with this ID changed."""
 
@@ -632,7 +680,7 @@ _Edit = (
     | SetSound | AddSoundFile | RemoveSoundFile | AddSoundVersion | UseSoundVersion | RemoveSoundVersion
     | UpsertWater | RemoveWater | SetOcean | SetAtmosphere | SaveAtmospherePreset | ApplyAtmospherePreset
     | BringFloor | TakeOutFloor
-    | SetSpell | RemoveSpell
+    | SetSpell | RemoveSpell | SetViews
 )
 SceneEditCommand = Annotated[_Edit, Field(discriminator="type")]
 
@@ -930,6 +978,27 @@ def _new_person(blueprint: EnvironmentBlueprint, command: AddObject, taken: set[
     return obj
 
 
+def shape_of(obj: dict[str, Any]) -> int:
+    """The shape a tree has in the studio: the one somebody picked, or the one its id comes to (`forest.ts`)."""
+    picked = ((obj.get("asset") or {}).get("params") or {}).get("shape")
+    if isinstance(picked, int):
+        return picked
+    value = 2166136261
+    for letter in str(obj["id"]):
+        value = (value ^ ord(letter)) * 16777619 & 0xFFFFFFFF
+    return (value ^ value >> 15) % 60
+
+
+def _choose(obj: dict[str, Any], picked: dict[str, Any]) -> None:
+    """Writes down the shape of a tree, or which car a car is, where somebody picked one."""
+    params = obj["asset"]["params"]
+    if picked.get("shape") is not None:
+        params["shape"] = picked["shape"]
+    if car := picked.get("car"):
+        # Where the finished model is missing, a van and a car are built from simple shapes.
+        params |= {"car": car, "type": "van" if car == "van" else "car"}
+
+
 def new_object(
     blueprint: EnvironmentBlueprint, command: AddObject, objects: list[dict[str, Any]], object_id: str = ""
 ) -> dict[str, Any]:
@@ -987,6 +1056,7 @@ def new_object(
             "seed": command.seed,
         }
     decorate_assets(blueprint, [obj])
+    _choose(obj, {"shape": command.shape, "car": command.car})
     if kind == "creature":
         if command.glow:
             _set_object_glow(obj, command.glow)
@@ -1051,6 +1121,10 @@ def _apply_update(
         raise SceneEditError("Only a creature can get horns, wings, claws or another coat.")
     if "foliage" in changes and obj.get("kind") != "tree":
         raise SceneEditError("Foliage parameters can only be applied to vegetation.")
+    if "shape" in changes and (obj.get("kind") != "tree" or obj.get("foliage")):
+        raise SceneEditError("Only a tree has other shapes to grow in.")
+    if "car" in changes and (obj.get("asset") or {}).get("archetype") != "vehicle":
+        raise SceneEditError("Only a car can become another car.")
     previous_size = tuple(obj["size"])
     position = tuple(changes.get("position", obj["position"]))
     size = list(changes.get("size", obj["size"]))
@@ -1089,6 +1163,8 @@ def _apply_update(
         if key in changes:
             obj[key] = list(changes[key]) if key == "position" else changes[key]
     size_change = any(key in changes for key in ("size", "height", "footprint"))
+    # Another size makes it anew, and what somebody picked for it stays.
+    picked = dict((obj.get("asset") or {}).get("params") or {})
     if "glow" in changes and obj.get("prop_kind") not in GLOWING:
         raise SceneEditError("Only a golem, a wraith and the eyes of a creature glow.")
     existing_parametric = obj.get("asset", {}).get("archetype") == "parametric_building"
@@ -1160,6 +1236,8 @@ def _apply_update(
                 obj["size"] = creatures.sized(changes["creature"]["kind"], obj["size"][1])
     elif size_change and not obj.get("library_asset_id") and obj.get("kind") != "person":
         decorate_assets(blueprint, [obj])
+    if obj.get("kind") in ("tree", "vehicle"):
+        _choose(obj, picked | changes)
     if not regenerate_parametric and not is_creature and ("color" in changes or size_change):
         _set_object_color(obj, color)
     # Another size makes its surfaces anew, and what somebody let it glow in stays.
@@ -1237,6 +1315,13 @@ def _put_swimming(result: dict[str, Any], swimming: dict[str, Any] | None) -> No
         result["swimming"] = dict(swimming)
     else:
         result.pop("swimming", None)
+
+
+def _put_views(result: dict[str, Any], views: list[dict[str, Any]]) -> None:
+    if views:
+        result["views"] = copy.deepcopy(views)
+    else:
+        result.pop("views", None)
 
 
 def _put_sounds(result: dict[str, Any], edit: dict[str, Any]) -> None:
@@ -1356,6 +1441,8 @@ def apply_scene_edit_log(
         elif edit_type == "set_water_features":
             result["water_features"] = copy.deepcopy(edit["features"])
             result["hidden_water_ids"] = list(edit["hidden"])
+        elif edit_type == "set_views":
+            _put_views(result, edit["views"])
         elif edit_type == "set_spells":
             result["spells"] = copy.deepcopy(edit["spells"])
         else:
@@ -1546,6 +1633,12 @@ def apply_object_commands(
             asked = [name for name in ("speed", "depth", "breath") if getattr(command, name) is not None
                      or name == "speed" and command.by is not None]
             changes.append({"type": command.type, "swimming": swimming, "asked": asked})
+        elif isinstance(command, SetViews):
+            views = [view.model_dump(mode="json") for view in command.views]
+            kept, now = ({view["name"] for view in some} for some in (result.get("views") or [], views))
+            _put_views(result, views)
+            replay.append({"type": command.type, "views": views})
+            changes.append({"type": command.type, "added": sorted(now - kept), "removed": sorted(kept - now)})
         elif isinstance(command, SetWind):
             wind = command.wind.model_dump(mode="json")
             result["wind"] = wind

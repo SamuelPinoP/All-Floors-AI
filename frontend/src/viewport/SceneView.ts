@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { holdPointer } from "./holdPointer";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import type { Preview, Road, SceneObject } from "../types";
+import type { Preview, Road, SavedView, SceneObject } from "../types";
 import { Air } from "./air";
 import { Trodden, type Tread } from "./meadow/trodden";
 import { Life } from "./life/life";
@@ -1031,6 +1031,18 @@ export class SceneView {
     this.steering.go([camera.toArray(), target.toArray()]);
   }
 
+  /** Where the camera is and what it looks at, to keep it as a view of this world. */
+  hereNow(): Omit<SavedView, "name"> {
+    const near = (at: THREE.Vector3) => at.toArray().map((value) => Math.round(value * 100) / 100) as [number, number, number];
+    return { position: near(this.camera.position), target: near(this.controls.target) };
+  }
+
+  /** Goes over to a view that was kept. */
+  showView({ position, target }: Omit<SavedView, "name">) {
+    this.controls.minDistance = Math.min(1, Math.hypot(...position.map((value, i) => value - target[i])));
+    this.steering.go([position, target]);
+  }
+
   /** Asks for the menu of what is at a point of the window. */
   openMenu(x: number, y: number) {
     this.callbacks.onMenu({ x, y, id: this.pick({ clientX: x, clientY: y })?.id ?? null, ground: this.groundAt(x, y, false) });
@@ -1581,6 +1593,8 @@ export class SceneView {
 
   /** Somebody or something that isn't in the world, to look at before it is picked. */
   async meet(object: SceneObject): Promise<Stand | null> {
+    // Another car than the ones of this world has its model still to come.
+    if (object.kind === "vehicle") await this.buildings.props.bring(object, this.buildings.old);
     if (object.kind !== "person") return this.disposed ? null : new ThingStand(this.renderer, this.modelAlone({ ...object, position: [0, 0, 0], rotation_y: 0 }));
     const model = await this.crowd.alone(object);
     if (!this.disposed) return new PersonStand(this.renderer, model, object.size[1]);

@@ -62,9 +62,11 @@ _COUNTS = {
     "nine": 9, "ten": 10,
 }
 # What each thing may be called, its kind, its size and its color.
+# The paint of a car when nobody names one.
+CAR_PAINT = "#a94438"
 _THINGS: dict[str, tuple[str, tuple[float, float, float], str]] = {
     "streetlight": ("streetlight", PROP_DIMS["streetlight"], "#4b535e"),
-    "car": ("vehicle", PROP_DIMS["vehicle"], "#a94438"),
+    "car": ("vehicle", PROP_DIMS["vehicle"], CAR_PAINT),
     "bench": ("bench", PROP_DIMS["bench"], "#8a5b3d"),
     "planter": ("planter", PROP_DIMS["planter"], "#b98c6a"),
     "crate": ("crate", PROP_DIMS["crate"], "#a47a4c"),

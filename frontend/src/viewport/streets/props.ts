@@ -2,7 +2,6 @@ import { stoneOf } from "../foes/golem";
 import * as THREE from "three";
 import type { SceneObject } from "../../types";
 import { resolveAsset } from "../assets";
-import { dice } from "../buildings/plan";
 import type { Point } from "../buildings/shape";
 import catalog from "../models/catalog.json";
 import { Copies, type Copy } from "../models/copies";
@@ -14,6 +13,7 @@ import { creatureKey } from "../creatures/recipe";
 import { isTree, swaying } from "../ownTrees";
 import type { Quality } from "../quality";
 import type { Wind } from "../wind";
+import { carIn } from "./carKinds";
 import { carPaint } from "./carPaint";
 import type { Clutter } from "./clutter";
 
@@ -58,14 +58,8 @@ export function propModel(object: SceneObject, old: boolean): PropModel | null {
   // Something with a surface of its own is wrapped in that instead.
   if (object.material) return null;
   if (isRelicKind(archetype)) return `relic/${archetype}|${resolveAsset(object).materials.trim || object.accent}`;
-  if (archetype === "vehicle") return carModel(Math.trunc(Number(params.seed) || 1) + 1, params.type === "van");
+  if (archetype === "vehicle") return carIn(params);
   return archetype === "streetlight" ? (old ? "streetlight_old" : "streetlight_modern") : KINDS[archetype] ?? null;
-}
-
-/** The kind of car that a seed makes. */
-export function carModel(seed: number, van: boolean): PropModel {
-  const pick = dice(seed).roll();
-  return van ? "van" : pick < 0.32 ? "sedan" : pick < 0.62 ? "hatch" : pick < 0.92 ? "suv" : "coupe";
 }
 
 /** How a model is stretched to an object's size. */
