@@ -1,5 +1,5 @@
 import type { Preview } from "../../types";
-import { crossings, pathOf, type Lane } from "../streets/roads";
+import { crossings, joinEnds, pathOf, type Lane } from "../streets/roads";
 import { waterLevelAt } from "../water";
 import { gridHeight, type GroundShape } from "./shape";
 import { flowing } from "./waterbeds";
@@ -69,6 +69,7 @@ function smooth(lanes: Lane[], land: (x: number, z: number) => number, wet: (x: 
     });
     settle();
   }
+  joinEnds(lanes);
 }
 
 /**

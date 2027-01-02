@@ -14,7 +14,10 @@ export const LIFT = 0.004;
 export const WALK = 1.8;
 
 export interface Section { x: number; y: number; z: number; /** To the right of the way along. */ rx: number; rz: number; along: number }
-export interface Lane { road: Road; half: number; /** Kerbs and pavements, or a country road with a soft edge. */ town: boolean; sections: Section[] }
+export interface Lane { road: Road; half: number; /** Kerbs and pavements, or a country road with a soft edge. */ town: boolean; sections: Section[]; /** Where it begins or ends on other roads. */ joins?: Join[] }
+
+/** The stretch from `from` to `to`, in metres along a road, on which it comes out of another. */
+interface Join { on: Lane; from: number; to: number }
 
 /** Roads without a pavement: the backend calls them trails, tracks or lanes. */
 const COUNTRY = /trail|track|lane|path/i;
@@ -59,9 +62,10 @@ export function lanesOf(roads: Road[], terrain: Preview["terrain"]): Lane[] {
   const ways = roads.filter((road) => road.points.length > 1), laid = shapeOf(terrain)?.roads?.lanes, known = laid && JSON.stringify(laid.map(({ road }) => road)) === JSON.stringify(ways);
   const lanes = (known ? laid : ways.map(pathOf)).map((lane) => above(lane, terrain, Boolean(known)));
   // Those that were laid into the land already meet at one height.
-  if (known) return lanes;
+  if (known) { joinEnds(lanes); return lanes; }
   // Twice, because raising one crossing can lift a road at the next one.
   for (let pass = 0; pass < 2; pass++) lanes.forEach((one, i) => { for (const other of lanes.slice(i + 1)) for (const spot of crossings(one, other)) level(one, other, spot); });
+  joinEnds(lanes);
   return lanes;
 }
 
@@ -82,6 +86,37 @@ function level(one: Lane, other: Lane, { x, z }: { x: number; z: number }) {
   const reach = one.half + other.half, both = [...one.sections, ...other.sections].map((s) => ({ s, away: Math.hypot(s.x - x, s.z - z) - reach })).filter(({ away }) => away < MEET);
   const top = Math.max(...both.map(({ s, away }) => away <= 0 ? s.y : -Infinity));
   for (const { s, away } of both) s.y = Math.max(s.y, top + (s.y - top) * THREE.MathUtils.smoothstep(away, 0, MEET));
+}
+
+/** Metres beside a road over which another that comes out of it finds its own height. */
+const SHARED = 4;
+
+/** A road that begins or ends on another lies as high as that one for as long as they share the ground, and finds its own way after. */
+export function joinEnds(lanes: Lane[]) {
+  for (const lane of lanes) {
+    lane.joins = [];
+    for (const sections of [lane.sections, [...lane.sections].reverse()]) {
+      const [first] = sections, on = lanes.find((other) => other !== lane && nearest(other, first.x, first.z, other.half));
+      if (!on || on.joins?.some((join) => join.on === lane)) continue;
+      let gap = 0, last = first.along;
+      for (const s of sections) {
+        const near = nearest(on, s.x, s.z, lane.half + on.half), past = Math.abs(s.along - last);
+        if (near) { gap = near.y - s.y; last = s.along; s.y = near.y; continue; }
+        if (past > MEET) break;
+        s.y += gap * (1 - THREE.MathUtils.smoothstep(past, 0, MEET));
+      }
+      lane.joins.push({ on, from: Math.min(first.along, last) - 1, to: Math.max(first.along, last) + 1 });
+    }
+  }
+}
+
+/** How high a road is beside its middle: level across, but where it comes out of another it leans with that one. */
+function leaned({ joins }: Lane, x: number, z: number, along: number, y: number): number {
+  for (const { on, from, to } of joins ?? []) {
+    const near = along >= from && along <= to && nearest(on, x, z, on.half + SHARED);
+    if (near) return near.y + (y - near.y) * THREE.MathUtils.smoothstep(near.away, on.half, on.half + SHARED);
+  }
+  return y;
 }
 
 /** The closest point on a road's middle, when it is within `reach` metres. */
@@ -123,7 +158,7 @@ export class RoadHeights {
       // Where a pavement crosses another road there is only the road.
       if (onRoad && !inside) return;
       const { sections, half } = lane, a = sections[near.section - 1], b = sections[near.section];
-      const y = near.y + order * LIFT + (inside ? crownOf(half, near.away / half, toOther(lanes, lane, x, z)) : lane.town ? KERB : 0);
+      const along = a.along + (b.along - a.along) * near.t, y = leaned(lane, x, z, along, near.y) + order * LIFT + (inside ? crownOf(half, near.away / half, toOther(lanes, lane, x, z)) : lane.town ? KERB : 0);
       if (best && y <= best.y && inside === onRoad) return;
       const run = Math.hypot(b.x - a.x, b.z - a.z) || 1, slope = (b.y - a.y) / run;
       best = { y, up: [-(b.x - a.x) / run * slope, 1, -(b.z - a.z) / run * slope] };
@@ -171,7 +206,10 @@ export function roadGeometry(lanes: Lane[]): THREE.BufferGeometry {
   lanes.forEach((lane, order) => {
     const { sections, half, town } = lane, clear = sections.map((s) => toOther(lanes, lane, s.x, s.z));
     const lift = order * LIFT;
-    const spot = (s: Section, across: number, up: number, n: number[], way: number[], look: number) => strip.corner([s.x + s.rx * across, s.y + up, s.z + s.rz * across], n, way, look);
+    const spot = (s: Section, across: number, up: number, n: number[], way: number[], look: number) => {
+      const x = s.x + s.rx * across, z = s.z + s.rz * across;
+      return strip.corner([x, leaned(lane, x, z, s.along, s.y) + up, z], n, way, look);
+    };
     const rows = town ? [-1, -0.5, 0, 0.5, 1] : [-1, -0.92, -0.5, 0, 0.5, 0.92, 1];
     let before: number[] | null = null;
     sections.forEach((s, i) => {
