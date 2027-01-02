@@ -173,7 +173,8 @@ describe("trees with a name (#384)", () => {
         return faces(wood) + faces(leaves);
       });
       expect(faced[1]).toBeLessThan(faced[0] * 0.4);
-      expect(faced[2]).toBeLessThan(560);
+      // The most a tree may have near by, a few steps away and far away (docs/QUALITY.md).
+      [60_000, 15_000, 1_000].forEach((most, detail) => expect(faced[detail]).toBeLessThanOrEqual(most));
     }
   });
 
