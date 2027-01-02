@@ -1061,7 +1061,7 @@ class GenerationService:
             async def spells_offered(asked: spell_chat.Asked, engine: EngineInfo, by: str) -> dict[str, Any]:
                 """Several designs of a spell to pick from. Nothing is in the world yet."""
                 notes = tuple(note for note in asked.notes if not note.startswith(spell_chat.UNSAID))
-                recipe = spell_designs.recipe_of(asked.spell, notes, asked.free, asked.anybody)
+                recipe = spell_designs.recipe_of(asked.spell, notes, asked.free, asked.anybody, asked.about)
                 made = await asyncio.to_thread(spell_designs.fresh, recipe, random.Random(uuid.uuid4().hex))
                 kept = {"kind": "spell", "rounds": [{"title": "First designs", "designs": made}],
                         "question": spell_designs.STYLE, "picked": [], "by": by, "recipe": asdict(recipe)}

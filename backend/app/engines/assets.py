@@ -20,6 +20,7 @@ from typing import Any
 
 from app.engines.asset_mesh import (
     GAME_PIECES,
+    RELICS,
     build_asset_mesh,
     clamp,
     hex_to_rgb,
@@ -75,6 +76,14 @@ ASSET_ARCHETYPES: dict[str, tuple[str, str, str]] = {
     "golem": ("Stone golem", "prop", "For games"),
     "wraith": ("Wraith", "prop", "For games"),
     "creature": ("Creature", "prop", "Creatures"),
+    "anvil": ("Anvil", "prop", "Made of iron"),
+    "hammer": ("War hammer", "prop", "Made of iron"),
+    "axe": ("Battle axe", "prop", "Made of iron"),
+    "sword": ("Sword", "prop", "Made of iron"),
+    "spear": ("Spear", "prop", "Made of iron"),
+    "anchor": ("Anchor", "prop", "Made of iron"),
+    "bell": ("Bell", "prop", "Made of iron"),
+    "cannonball": ("Cannonball", "prop", "Made of iron"),
 }
 
 PALETTE_MODIFIERS: dict[str, tuple[float, float, float]] = {
@@ -355,7 +364,7 @@ def _prop_recipe(
         "wall": "wall",
         "bridge": "bridge",
         "creature": "creature",
-        **{piece: piece for piece in GAME_PIECES},
+        **{piece: piece for piece in (*GAME_PIECES, *RELICS, "cannonball")},
         "prop": "crate",
     }.get(kind, "crate")
     seed = rng.randrange(100000)

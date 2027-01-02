@@ -21,7 +21,7 @@ Seconds = Annotated[float, Field(ge=0, le=600, allow_inf_nan=False)]
 Distance = Annotated[float, Field(ge=0.2, le=200, allow_inf_nan=False)]
 Name = Annotated[str, Field(min_length=1, max_length=40)]
 # What a spell is made of (`spells.py`).
-Element = Literal["ice", "fire", "lightning", "stone", "dark", "ghost"]
+Element = Literal["ice", "fire", "lightning", "stone", "dark", "ghost", "thing"]
 # How what is sent out gets there: one after the other, winding around one line, in a high arc, in wide curves, from all
 # around the enemy, out of the ground, or side by side. "fan" is the way it goes when nobody says otherwise.
 # `frontend/src/engine/spells.ts` has the same list.
@@ -145,8 +145,8 @@ class Foe(PartModel):
     # Metres it likes to stay away, and circles there. None comes as close as its attacks need.
     keeps: float | None = Field(default=None, ge=0, le=40, allow_inf_nan=False)
     # What hurts it twice as much, and what hardly gets through.
-    weak: list[Element] | None = Field(default=None, max_length=6)
-    tough: list[Element] | None = Field(default=None, max_length=6)
+    weak: list[Element] | None = Field(default=None, max_length=7)
+    tough: list[Element] | None = Field(default=None, max_length=7)
     # What it sounds like. None is how its body sounds.
     voice: Voice | None = None
     # How high that is. 1 is as it was recorded, lower numbers are deeper.
@@ -283,9 +283,9 @@ def called(text: str) -> str | None:
 
 
 # What rolls. Everything else falls like a box.
-ROUND = {"ball": "ball", "barrel": "barrel"}
+ROUND = {"ball": "ball", "barrel": "barrel", "cannonball": "ball"}
 # Kilograms in a cubic metre of its box. Crates are empty.
-_DENSITY = {"crate": 16, "vehicle": 90}
+_DENSITY = {"crate": 16, "vehicle": 90, "anvil": 1300, "cannonball": 3600}
 
 
 def _weight(size: list[float], kind: str | None) -> float:

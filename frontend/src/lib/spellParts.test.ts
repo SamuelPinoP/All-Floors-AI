@@ -31,4 +31,7 @@ it("offers for each effect only those whom it can touch", () => {
 it("begins with what a kind does by itself", () => {
   expect(usualEffects(fire)).toEqual([{ what: "damage", whom: "enemies", much: 24, lasts: 0 }, { what: "burn", whom: "enemies", much: 1.92, lasts: 4 }]);
   expect(usualEffects({ element: "dark", damage: 0, field: { long: 30, wide: 8, high: 5, darkness: 0.7, stays: 12, blinds: false } })).toEqual([]);
+  // A model does what it's made of does, and as it is it hits like a rock.
+  const thing = { label: "Anvil", body: { kind: "prop", color: "#555555", accent: "#555555" }, size: [1, 1, 1.8], goes: "fall" } as const, does = (shown: "itself" | "ghost" | "ice" | "fire" | "stone") => usualEffects({ element: "thing", damage: 50, thing: { ...thing, size: [1, 1, 1.8], shown } }).map(({ what }) => what);
+  expect([does("itself"), does("stone"), does("ice"), does("fire"), does("ghost")]).toEqual([["damage", "push"], ["damage", "push"], ["damage", "slow"], ["damage", "burn"], ["damage"]]);
 });

@@ -199,7 +199,9 @@ export class GroundCover {
           .replace("#include <map_fragment>", "diffuseColor.rgb = vCover * mix(1.0, (1.0 - smoothstep(0.20, 0.0, abs(vBlade.x)) * 0.30) * (0.93 + sin(vBlade.x * 15.0) * 0.07), vBlade.z);")
           .replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(roughness, 0.44, vBlade.z * vBlade.w);")
           // Thin leaves catch the light from both sides.
-          .replace("#include <normal_fragment_begin>", "vec3 normal = normalize(vNormal);\n vec3 nonPerturbedNormal = normal;");
+          .replace("#include <normal_fragment_begin>", "vec3 normal = normalize(vNormal);\n vec3 nonPerturbedNormal = normal;")
+          // The plants around a blade hide the horizon, which it would mirror most of all.
+          .replace("#include <aomap_fragment>", "#include <aomap_fragment>\nreflectedLight.indirectSpecular *= 0.25;");
       };
       material.customProgramCacheKey = () => `meadow-${code === BLOOM ? "bloom" : plant}`;
       return material;

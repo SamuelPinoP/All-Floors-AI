@@ -25,6 +25,16 @@ describe("the models a game takes along", () => {
     expect(modelFiles(calls("golem"))).toEqual(["props/stone_golem.glb"]);
     expect(modelFiles(calls("wolf"))).toEqual([]);
   });
+  it("have what a spell sends, though it doesn't stand in the world", () => {
+    const sends = (prop_kind: string, archetype: string, params = {}) => ({ ...world([]), spells: [{ id: "s", name: "Send", key: "q", element: "thing", way: "fall", count: 1, damage: 50, aim: "enemy", reach: 45, cooldown: 5, thing: { label: "It", size: [1, 1, 1], goes: "fall", shown: "itself", body: { kind: "prop", prop_kind, color: "#444444", accent: "#444444", asset: { archetype, params, materials: {} } } } }] }) as unknown as Preview;
+    expect(modelFiles(sends("bench", "bench"))).toEqual(["props/bench.glb"]);
+    expect(modelFiles(sends("car", "vehicle", { seed: 1 }))[0]).toMatch(/^cars\//);
+    expect(modelFiles(sends("own", "own_model", { model: `m${"0a".repeat(12)}` }))).toEqual([`own/m${"0a".repeat(12)}.glb`]);
+    expect(modelFiles(sends("golem", "golem"))).toEqual(["props/stone_golem.glb"]);
+    // The studio makes these itself.
+    expect(modelFiles(sends("anvil", "anvil"))).toEqual([]);
+    expect(modelFiles(sends("creature", "creature", { kind: "wolf" }))).toEqual([]);
+  });
   it("are the rocks that stand in the mountains, too", async () => {
     const side = 65, heights = Array.from({ length: side * side }, (_, i) => Math.max(10, ((i % side) - 40) * 5));
     const mountain = { theme: "natural", objects: [], lighting: { neon: false }, roads: [], rivers: [], paths: [], water: { visible: false, kind: "none", level_m: 0 },

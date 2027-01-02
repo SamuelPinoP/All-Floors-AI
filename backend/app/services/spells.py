@@ -14,6 +14,7 @@ from pydantic import Field, ValidationError, field_validator, model_serializer, 
 
 from app.services.parts import Element, Moves, Name, PartModel
 from app.services.spell_helpers import STAYS, Helper, called, whole
+from app.services.spell_things import MOST_THINGS, Thing, named_for, whole_thing
 
 MAX_SPELLS = 10
 # How many things one press may send out.
@@ -25,7 +26,7 @@ MOST_AT_ONCE = 60
 # Those that something falling from the sky can do as well.
 FALLING = ("stream", "drill", "row")
 
-ELEMENTS: tuple[str, ...] = ("ice", "fire", "lightning", "stone", "dark", "ghost")
+ELEMENTS: tuple[str, ...] = ("ice", "fire", "lightning", "stone", "dark", "ghost", "thing")
 
 
 class Usual(NamedTuple):
@@ -49,6 +50,9 @@ USUAL: dict[str, Usual] = {
     # A pale ship that sails at an enemy and runs through it (#433). `Spell` says how tall and fast it is, and its
     # color.
     "ghost": Usual(1, "throw", "Ghost ship", "ghost ship", "ghost ships"),
+    # A model from the library, one of somebody's own, or a copy of what stands in the world (#434). `Thing` says which
+    # one it is, how large, how it comes and what it's made of.
+    "thing": Usual(1, "throw", "Anvil", "thing", "things"),
 }
 # How fast a ghost ship sails, in metres a second, and what it glows in, when nobody says otherwise.
 SHIP_SPEED, SHIP_COLOR = 13.0, "#91ffed"
@@ -159,8 +163,8 @@ class Effect(PartModel):
 
 
 class SpellPart(PartModel):
-    """One thing that a spell sends out: shards, balls, bolts, a field or a ship. A spell is one of them and may have
-    more, which come with the same press of a key."""
+    """One thing that a spell sends out: shards, balls, bolts, a field, a ship or a model. A spell is one of them and
+    may have more, which come with the same press of a key."""
 
     element: Element = "ice"
     # Thrown from around the caster, or falling from the sky.
@@ -176,6 +180,8 @@ class SpellPart(PartModel):
     # Its speed in metres a second, and what it glows in.
     speed: float | None = Field(default=None, ge=3, le=60, allow_inf_nan=False)
     color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    # Only for a spell that sends a model.
+    thing: Thing | None = None
     look: SpellLook | None = None
     # What it does and to whom, instead of what its kind does by itself.
     does: list[Effect] | None = Field(default=None, max_length=MOST_EFFECTS)
@@ -221,7 +227,7 @@ def _usual_name(ask: Spell) -> str:
     if does and all(effect.what in ONLY_YOU for effect in does):
         calls = next((effect for effect in does if effect.what == "summon"), None)
         return f"Call {called(whole(calls.helper)[0])}"[:60] if calls else "Leap"
-    return USUAL[ask.element].name
+    return named_for(whole_thing(ask.thing), ask.count or 1) if ask.element == "thing" else USUAL[ask.element].name
 
 
 def complete(ask: Spell, spells: list[dict[str, Any]]) -> dict[str, Any]:
@@ -249,6 +255,11 @@ def complete_part(ask: SpellPart, old: dict[str, Any] | None) -> dict[str, Any]:
         made |= {"damage": ask.damage if ask.damage is not None else 100.0, "tall": ask.tall or was.get("tall") or 6.0,
                  "speed": ask.speed or was.get("speed") or SHIP_SPEED,
                  "color": (ask.color or was.get("color") or SHIP_COLOR).lower()}
+    elif ask.element == "thing":
+        thing, count = whole_thing(ask.thing) if ask.thing else was.get("thing") or whole_thing(None), ask.count or 1
+        count = min(MOST_THINGS, count)
+        made |= {"way": "fall" if thing["goes"] == "fall" else "throw", "count": count, "thing": thing,
+                 "damage": ask.damage if ask.damage is not None else usual_damage(count)}
     else:
         count = ask.count or usual.count
         made |= {"way": ask.way or usual.way, "count": count,

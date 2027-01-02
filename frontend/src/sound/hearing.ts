@@ -118,7 +118,7 @@ export type Cover = Partial<Record<"grass" | "sand" | "rock" | "snow", Uint8Arra
 /** What an object sounds like when it falls. */
 export function stuffOf({ kind, label, prop_kind }: SceneObject): Stuff {
   const words = `${label} ${prop_kind ?? ""}`;
-  if (kind === "vehicle" || /metal|steel|iron|vehicle|\bcar\b|dumpster|bin\b|hydrant|vending|lamp|coin|flag/i.test(words)) return "metal";
+  if (kind === "vehicle" || /metal|steel|iron|vehicle|\bcar\b|dumpster|bin\b|hydrant|vending|lamp|coin|flag|anvil|hammer|\baxe\b|sword|spear|anchor|\bbell\b|cannonball/i.test(words)) return "metal";
   if (kind === "building" || /stone|rock|boulder|concrete|brick|block|statue/i.test(words)) return "stone";
   return kind === "tree" || /ball|hay|bush|sack|cushion|cone|plant/i.test(words) ? "soft" : "wood";
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Preview } from "../types";
+import type { Preview, SceneObject } from "../types";
 import { IconButton } from "../ui/Button";
 import type { Practice } from "../viewport/magic/practice";
 import "./PracticeGround.css";
@@ -11,8 +11,8 @@ const still = () => typeof matchMedia === "function" && matchMedia("(prefers-red
 export type Shows = (ground: Practice) => void;
 
 /** What is being changed, tried again and again beside its settings: a spell cast at a golem, or an enemy that fights. */
-export function PracticeGround({ shows, label, preview, volume }: { shows: Shows; label: string; preview: Preview; volume: number }) {
-  const place = useRef<HTMLDivElement>(null), practice = useRef<Practice | null>(null), shown = useRef(shows), world = useRef(preview);
+export function PracticeGround({ shows, label, preview, volume, file = null }: { shows: Shows; label: string; preview: Preview; volume: number; /** Gives the model of something that a spell sends. */ file?: ((thing: SceneObject) => Promise<Blob>) | null }) {
+  const place = useRef<HTMLDivElement>(null), practice = useRef<Practice | null>(null), shown = useRef(shows), files = useRef(file), world = useRef(preview);
   const [waits, setWaits] = useState(still), [loud, setLoud] = useState(false), [trouble, setTrouble] = useState(""), stopped = useRef(waits);
   useEffect(() => { shown.current = shows; if (practice.current) shows(practice.current); }, [shows]);
   useEffect(() => { world.current = preview; }, [preview]);
@@ -23,7 +23,7 @@ export function PracticeGround({ shows, label, preview, volume }: { shows: Shows
     // Only somebody who opens one needs the code that draws it here.
     void Promise.all([import("../viewport/magic/practice"), import("../viewport/quality")]).then(([{ Practice }, { chooseQuality }]) => {
       if (!here || !place.current) return;
-      const made = new Practice(chooseQuality(), setTrouble);
+      const made = new Practice(chooseQuality(), setTrouble, files.current);
       place.current.append(made.canvas);
       shown.current(made);
       made.paused = stopped.current;
