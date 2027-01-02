@@ -355,10 +355,10 @@ function dress({ leaves, joints, hinges, masses, crown, R, tall, swayAt, random,
     return at.clone().sub(near.at).normalize().multiplyScalar(0.6).add(at.clone().sub(crown).divide(new THREE.Vector3(R, tall, R)).normalize().multiplyScalar(0.6)).add(new THREE.Vector3(0, 0.25, 0)).normalize();
   };
   // Further away one bough stands for many sprigs that grow beside each other.
-  for (let i = 0, bunch = 0; i < sprigs.length; i += bunch) {
+  for (let next = 0; next < sprigs.length;) {
     // Shoots that hang stay narrow, or the tree would stop weeping a few steps away.
-    const slim = detail > 0 && Boolean(sprigs[i].slim);
-    bunch = slim ? SLIM[detail].bunch : boughs[detail];
+    const i = next, slim = detail > 0 && Boolean(sprigs[i].slim), bunch = slim ? SLIM[detail].bunch : boughs[detail];
+    next += bunch;
     const group = sprigs.slice(i, i + bunch), mean = (pick: (sprig: Sprig) => THREE.Vector3) => group.reduce((sum, sprig) => sum.add(pick(sprig)), new THREE.Vector3());
     const middle = mean(({ at, way, size }) => at.clone().addScaledVector(way, size / 2)).divideScalar(group.length), way = mean((sprig) => sprig.way), face = mean((sprig) => sprig.face);
     if (way.lengthSq() < 0.01) way.copy(group[0].way);
