@@ -32,7 +32,9 @@ _ELEMENTS = {
     "ice": r"ice|icy|icey|frost|frosty|frozen|freez\w*|glacial|glacier|snow|cold|icicles?",
     "fire": r"fire|fiery|flames?|flaming|burn\w*|lava|magma|inferno|blaz\w*|fireballs?|meteors?",
     "lightning": r"lightning|lightening|thunder|electric\w*|electro|shock|storm|sparks?",
-    "stone": r"stone|rock|earth|boulders?",
+    # A stone golem is who it hits, and a stone wall is what it hits.
+    "stone": r"(?:stone|rock)(?!\s+(?:golems?|giants?|walls?|bridges?|houses?|towers?|statues?|floors?|ground))s?"
+             r"|rocky|stony|earth|boulders?|pebbles?|gravel",
     "water": r"water", "wind": r"wind|air|tornado", "poison": r"poison\w*|toxic|acid",
     "light": r"light|holy|sun", "arcane": r"arcane",
     "dark": r"dark\w*|shadow\w*|obsidian|blackness|pitch[\s-]?black|black glass|necro\w*",
@@ -57,7 +59,7 @@ _NUMBERS |= {"thirty": 30, "forty": 40, "fourty": 40, "fifty": 50, "sixty": 60, 
              "many": 30, "lots of": 40, "a lot of": 40, "a": 1, "an": 1, "a single": 1}
 _NUMBER = (r"(?:\d{1,4}|a hundred|a dozen|a couple of|a few|a lot of|a single|"
            + "|".join(sorted((word for word in _NUMBERS if " " not in word), key=len, reverse=True)) + r")")
-_COUNT = re.compile(rf"\b(?P<n>{_NUMBER})\s+(?:[a-z-]+\s+){{0,3}}?{_THINGS}\b", re.I)
+_COUNT = re.compile(rf"\b(?P<n>{_NUMBER})\s+(?:[a-z-]+\s+){{0,3}}?{_THINGS}\b(?!\s+(?:spells?|magic)\b)", re.I)
 _TIMES = re.compile(rf"\b(?P<n>{_NUMBER})\s+times\b", re.I)
 _BARE = re.compile(r"(?<![\w.])(?P<n>\d{1,4})(?![\w.])")
 _ASKS = (r"(?:(?:please|hey|ok|okay|now|so|and|also|can you|could you|would you"
@@ -265,8 +267,8 @@ def _wrong_key(text: str, said: dict[str, Any], spells: list[dict[str, Any]]) ->
 
 
 def _cannot(element: str) -> str:
-    return (f"I can make ice, fire, lightning and dark glass spells so far, so I didn't make this {element} spell."
-            + (" Stone is planned." if element == "stone" else ""))
+    return (f"I can make ice, fire, lightning, stone and dark glass spells so far, so I didn't make this "
+            f"{element} spell.")
 
 
 # A space, not a thing that flies: "a field of dark glass", "darkness in a straight line".
@@ -657,11 +659,21 @@ def _is_part(element: str | None, text: str) -> bool:
     return any(not ALSO.fullmatch(found[0]) for found in _WORDS[element].finditer(text))
 
 
+def _going(element: str, text: str) -> tuple[str | None, str]:
+    """How the things of a new spell get there, and the sentence without it. Rocks come out of the ground anyway, so
+    only where that is under the enemy does it say more."""
+    if element in ("dark", "ghost"):
+        return None, text
+    moves, rest = _moves(text)
+    under = re.search(r"\b(?:under(?:neath)?|beneath|below)\b", text, re.I)
+    return (None if element == "stone" and moves == "rise" and not under else moves), rest
+
+
 def _one_part(element: str, text: str, later: bool) -> tuple[SpellPart, tuple[str, ...]]:
     """One more thing that comes with a spell, from the words that are about it."""
     wanted, text = read_effects(text)
     look, rest, looks = _look(text, element)
-    moves, rest = (None, rest) if element in ("dark", "ghost") else _moves(rest)
+    moves, rest = _going(element, rest)
     said, notes = _within(with_way(_details(rest), moves))
     part: dict[str, Any] = {"element": element, "look": look}
     if element == "dark":
@@ -780,13 +792,13 @@ def _create_plain(text: str, spells: list[dict[str, Any]]) -> Asked | None:
     if not element and (unknown := _unknown(plain)):
         # Making ice of it would be an answer to another question.
         return Asked(answer=f"I can't make a spell of that yet ({unknown}), so I changed nothing. So far a spell can "
-                            "throw ice, fire or lightning, send a ghost ship, or raise a field of dark glass. Name "
-                            "one of those, or say it another way.")
+                            "throw ice, fire, lightning or rocks, send a ghost ship, or raise a field of dark glass. "
+                            "Name one of those, or say it another way.")
     if element == "ghost" and not _SHIP.search(plain):
         return Asked(answer="The only ghost a spell can send so far is a ship, so I changed nothing. Say \"a spell "
                             "that sends a ghost ship 6 meters tall at the enemy\".")
     look, text, looks = _look(whole, element or "ice")
-    moves, text = (None, text) if element in ("dark", "ghost") else _moves(text)
+    moves, text = _going(element or "ice", text)
     plain, looked = _QUOTED.sub(" ", text), {"look": look} if look else {}
     said, usual = with_way(_details(text), moves), USUAL[element or "ice"]
     if wrong := _wrong_key(plain, said, spells):

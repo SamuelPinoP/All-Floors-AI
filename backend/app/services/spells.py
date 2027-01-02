@@ -24,7 +24,7 @@ MOST_AT_ONCE = 60
 # Those that something falling from the sky can do as well.
 FALLING = ("stream", "drill", "row")
 
-ELEMENTS: tuple[str, ...] = ("ice", "fire", "lightning", "dark", "ghost")
+ELEMENTS: tuple[str, ...] = ("ice", "fire", "lightning", "stone", "dark", "ghost")
 
 
 class Usual(NamedTuple):
@@ -41,6 +41,8 @@ USUAL: dict[str, Usual] = {
     "ice": Usual(12, "throw", "Ice shards", "ice shard", "ice shards"),
     "fire": Usual(5, "throw", "Fireballs", "fireball", "fireballs"),
     "lightning": Usual(3, "fall", "Lightning", "lightning bolt", "lightning bolts"),
+    # Torn out of the ground around whoever casts it. An enemy that one hits staggers back (#411).
+    "stone": Usual(6, "throw", "Rocks", "rock", "rocks"),
     # Not thrown at anybody: it fills a space, which `FieldShape` describes.
     "dark": Usual(1, "throw", "Dark glass", "field of dark glass", "fields of dark glass"),
     # A pale ship that sails at an enemy and runs through it (#433). `Spell` says how tall and fast it is, and its

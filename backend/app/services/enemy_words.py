@@ -43,7 +43,9 @@ _ELEMENTS = {
     "fire": r"fire\w*|flames?|burning|heat|lava|meteors?", "ice": r"ice|icy|icicles?|frost|cold|snow\w*|freezing",
     "lightning": r"lightning|thunder\w*|electric\w*|shocks?|bolts?",
 }
-_KINDS = {**_ELEMENTS, "ghost": r"ghost\w*(?:\s+ships?)?"}
+# "Throws stones" is an attack of its own, so stone is only a spell where somebody says cast.
+_STONE = r"stones?|rocks?|boulders?|earth"
+_KINDS = {**_ELEMENTS, "stone": _STONE, "ghost": r"ghost\w*(?:\s+ships?)?"}
 _NUMBER = r"(\d{1,5}(?:\.\d+)?)"
 _METRES = r"\s*(?:m|met(?:er|re)s?)\b"
 _MOVES = (
@@ -99,10 +101,11 @@ def _spell(words: str) -> dict[str, Any]:
     """The spell that "casts three fireballs in a high arc" names."""
     from app.services.spell_moves import read_moves
 
-    element = next(kind for kind, said in _ELEMENTS.items() if re.search(rf"\b(?:{said})\b", words, re.I))
+    known = (*_ELEMENTS.items(), ("stone", _STONE))
+    element = next(kind for kind, said in known if re.search(rf"\b(?:{said})\b", words, re.I))
     attack: dict[str, Any] = {"how": "cast", "element": element}
     count = re.search(
-        rf"\b(\d{{1,2}}|{'|'.join(_COUNTS)})\s+(?:\w+\s+)?\w*(?:balls?|shards?|bolts?|spears?|icicles?|meteors?|strikes?)\b",
+        rf"\b(\d{{1,2}}|{'|'.join(_COUNTS)})\s+(?:\w+\s+)?\w*(?:balls?|shards?|bolts?|spears?|icicles?|meteors?|strikes?|rocks?|stones?|boulders?)\b",
         words, re.I)
     if count:
         number = int(count[1]) if count[1].isdigit() else _COUNTS[count[1].casefold()]
@@ -180,6 +183,10 @@ def _read(how: str, rest: str) -> tuple[dict[str, Any], str]:
             r"(?=\s+(?:and|but|that|which)\s|[,;]|\s*$)", text, re.I):
         attacks.append(_spell(found[0]))
         text = f"{text[:found.start()]} {text[found.end():]}"
+    found, text = _take(text, rf"(?:casts?|casting|summons?|calls?)\s+(?:[\w-]+\s+){{0,3}}?(?:{_STONE})"
+                            r"(?:\s+(?:spells?|magic))?(?:\s+in\s+[^,;]*?(?=\s+(?:and|but)\s|[,;]|\s*$))?")
+    if found:
+        attacks.append(_spell(found[0]))
     for name, pattern in (("throw", _THROWS + _STONES + _FROM), ("charge", rf"{_RUNS}(?:\s+(?:at\s+)?{_THEM})?"),
                           ("strike", rf"{_STRIKES}(?:\s+{_THEM})?")):
         found, text = _take(text, pattern)

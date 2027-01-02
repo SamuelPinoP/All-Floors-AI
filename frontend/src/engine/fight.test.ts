@@ -518,3 +518,59 @@ describe("how a cast is laid out", () => {
     }
   });
 });
+
+describe("a stone spell", () => {
+  const STONE: Spell = { id: "s3", name: "Rocks", key: "t", element: "stone", way: "throw", aim: "enemy", count: 6, damage: 20, reach: 45, cooldown: 5 };
+
+  it("tears its rocks out of the ground around the player, lets them hang a moment, and sends them off", () => {
+    const { fight, look, run } = begin([golem("g", 0, -12)], [STONE]);
+    const { bolts } = fight.cast("t", look)!, { first, forming, grows, holds } = TIMING.stone;
+    run(first + 0.15);
+    const begun = bolts.filter(({ state }) => state === "forms");
+    expect(begun.length).toBeGreaterThan(0);
+    for (const { at } of begun) expect(at[1]).toBeLessThan(0);
+    run(forming + grows + holds - 0.3);
+    for (const { at, state } of bolts) {
+      expect(state).toBe("forms");
+      expect(at[1]).toBeGreaterThan(0.6);
+      expect(Math.hypot(at[0], at[2])).toBeLessThan(3);
+    }
+    // They hang on both sides of whoever casts.
+    expect(Math.min(...bolts.map(({ at }) => at[0]))).toBeLessThan(-0.8);
+    expect(Math.max(...bolts.map(({ at }) => at[0]))).toBeGreaterThan(0.8);
+  });
+
+  it("makes an enemy stagger back and breaks off its blow, which ice doesn't", () => {
+    const hit = (spell: Spell) => {
+      const all = begin([golem("g", 0, -2.5, { notice: 30, health: 5000 })], [spell]), [{ foe }] = all.fight.foes;
+      // It comes close and begins a blow while the rocks are in the air.
+      all.run(0.1);
+      all.fight.cast(spell.key, all.look);
+      let back = 0, steps = 0;
+      for (let t = 0; t < 3.5; t += 1 / 60) {
+        const z = foe.z;
+        all.run(1 / 60);
+        if (foe.reels > 0) { back += z - foe.z; steps = Math.max(steps, foe.pace); expect(foe.doing).not.toBe("strike"); }
+      }
+      return { back, steps, foe };
+    };
+    const rocks = hit(STONE), ice = hit({ ...ICE, id: "s3", key: "t" });
+    expect(rocks.back).toBeGreaterThan(1);
+    expect(rocks.back).toBeLessThan(8);
+    expect(rocks.steps).toBeGreaterThan(0.5);
+    expect(rocks.foe.health).toBe(5000 - 120);
+    expect(ice.back).toBe(0);
+  });
+
+  it("only staggers an enemy for as long as its effects push", () => {
+    const quiet = { ...STONE, does: [{ what: "damage", whom: "enemies", much: 20, lasts: 0 }] as Effect[] }, pushes = { ...STONE, does: [{ what: "push", whom: "enemies", much: 1.8, lasts: 0 }] as Effect[] };
+    for (const [spell, staggers] of [[quiet, false], [pushes, true]] as const) {
+      const { fight, look, run } = begin([golem("g", 0, -12)], [spell]), [{ foe }] = fight.foes;
+      run(0.1);
+      fight.cast("t", look);
+      let most = 0;
+      for (let t = 0; t < 4; t += 1 / 60) { run(1 / 60); most = Math.max(most, foe.reels); }
+      expect(most > 0).toBe(staggers);
+    }
+  });
+});

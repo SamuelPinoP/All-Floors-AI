@@ -129,7 +129,7 @@ def test_nobody_is_asked_which_spell_they_mean():
 @pytest.mark.parametrize(("message", "answer"), [
     ("Create an ice spell with W", "W walks forward in Play"),
     ("Create a poison spell with F", "I didn't make this poison spell."),
-    ("Create a rock spell with F", "Stone is planned."),
+    ("Create a water spell with F", "I didn't make this water spell."),
     ("Create an ice spell with the left mouse button", "The mouse can't cast"),
     ("What spells do I have?", "Ice shards on Q."), ("Remove the fire spell", "no such spell"),
 ])

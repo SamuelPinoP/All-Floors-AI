@@ -59,10 +59,11 @@ Allowed command objects:
   button (works the object whose ID is target), finish (the game ends there), danger (back to the start),
   loose (it has weight: it falls, rolls, stacks and can be pushed),
   sounds (text says which: fire, fountain, machine, stream, wind, leaves or crickets), enemy (a thing or a person that
-  comes for the player and attacks; text says how: flies, floats, crawls, charges, throws stones, casts fire, ice or
-  lightning, blind, hears me, weak to ice, 200 health), none.
-- set_spell: type and spell, a spell that the player casts in play, with element (ice, fire, lightning, dark or ghost,
-  a ship), key (a letter or digit, not w, a, s, d, e or v), count of shards, balls or bolts, way (throw or fall), moves
+  comes for the player and attacks; text says how: flies, floats, crawls, charges, throws stones, casts fire, ice,
+  lightning or rocks, blind, hears me, weak to ice, 200 health), none.
+- set_spell: type and spell, a spell that the player casts in play, with element (ice, fire, lightning, stone, dark or
+  ghost, a ship), key (a letter or digit, not w, a, s, d, e or v), count of shards, balls, bolts or rocks,
+  way (throw or fall), moves
   (fan, stream for one after the other, drill for a spiral, lob for a high arc, swarm for wide curves, around for a ring
   that closes in on the enemy, rise for out of the ground, row for side by side), aim (enemy or look), optional name,
   damage of each one, reach in metres and cooldown in seconds. A ship also has tall in metres, speed in metres a second

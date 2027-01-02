@@ -43,7 +43,7 @@ describe("the practice ground of an enemy", () => {
 });
 
 describe("the practice ground of a spell", () => {
-  it.each([["ice", {}], ["fire", { way: "fall" }], ["lightning", { way: "fall", count: 3 }], ["ghost", { count: 1, tall: 6 }], ["fire", { aim: "look" }]] as const)(
+  it.each([["ice", {}], ["fire", { way: "fall" }], ["lightning", { way: "fall", count: 3 }], ["stone", { count: 6 }], ["ghost", { count: 1, tall: 6 }], ["fire", { aim: "look" }]] as const)(
     "casts %s again and again, whatever its reach, wait and strength are", (element, more) => {
       const round = new Round(spell(element, more)), happened = run(round, 16), [{ foe }] = round.fight.foes;
       expect(happened.cast).toBeGreaterThanOrEqual(2);

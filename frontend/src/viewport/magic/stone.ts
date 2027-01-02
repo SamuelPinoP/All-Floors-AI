@@ -175,7 +175,7 @@ export class Stone {
 
   private form({ spell }: Cast, bolt: Bolt) {
     // Many share the room that a few large ones would take.
-    const size = (0.56 + 0.36 * bolt.seed) * Math.min(1.2, Math.max(0.5, (6 / spell.count) ** 0.32)) * (spell.look?.size ?? 1), falls = spell.way === "fall", spike = movesOf(spell) === "rise";
+    const size = (0.56 + 0.36 * bolt.seed) * Math.min(1.7, Math.max(0.5, (6 / spell.count) ** 0.32)) * (spell.look?.size ?? 1), falls = spell.way === "fall", spike = movesOf(spell) === "rise";
     const piece: Piece = {
       at: new THREE.Vector3(...bolt.at), turn: new THREE.Quaternion().setFromAxisAngle(around(1).normalize(), bolt.seed * 6.28), size, tall: 1, seed: bolt.seed, earth: falls ? 0.1 : 0.66, colour: tint(spell.look?.color),
     };
